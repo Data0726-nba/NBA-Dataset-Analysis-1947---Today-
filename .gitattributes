@@ -1,2 +1,4 @@
 *.parquet filter=lfs diff=lfs merge=lfs -text
 PlayByPlay.parquet filter=lfs diff=lfs merge=lfs -text
+data/PlayerStatistics.csv filter=lfs diff=lfs merge=lfs -text
+data/PlayerStatisticsExtended.csv filter=lfs diff=lfs merge=lfs -text
