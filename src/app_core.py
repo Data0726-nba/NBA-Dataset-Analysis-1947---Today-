@@ -1,6 +1,7 @@
 """Data access and predictions for app.py (no Streamlit layout here)."""
 import json
 import pickle
+from copy import deepcopy
 from itertools import combinations
 from math import factorial
 from pathlib import Path
@@ -12,6 +13,7 @@ import streamlit as st
 
 import mod_a_features as maf
 import mod_b_features as mbf
+import season_sim as ss
 
 ROOT = Path(__file__).resolve().parents[1]
 READY = ROOT / "data" / "app_ready"
@@ -153,6 +155,31 @@ def next_game(team):
     s = table("schedule")
     s = s[(s["homeTeamId"] == team) | (s["awayTeamId"] == team)]
     return None if s.empty else s.iloc[0]
+
+
+# ------------------------------------------------------------------ season simulation
+@st.cache_resource(show_spinner=False)
+def season_start():
+    tg = maf.load_team_games(ROOT / "data" / "Games_join_TeamStatistics.parquet")
+    return ss.Season(tg, model_a(), 1), *ss.season_games(table("team_box"), table("schedule"))
+
+
+@st.cache_data(show_spinner=False, max_entries=50)
+def play_one_season(seed):
+    """One random season: standings and bracket with the results that happened in it."""
+    start, played, schedule = season_start()
+    s = deepcopy(start)
+    s.rng = np.random.default_rng(seed)
+    wins, seeds, _, log, _ = ss.rest_of_season(s, played, schedule)
+    t = table("season_table")[["teamId", "conf", "wins_now", "losses_now"]].copy()
+    col = t["teamId"].map(ss.COL)
+    t["wins"], t["seed"] = wins[0][col], seeds[0][col]
+    return t.sort_values(["conf", "seed"]), ss.bracket_table(log, seeds[0])
+
+
+@st.cache_data(show_spinner=False)
+def season_backtest():
+    return json.loads((READY / "season_backtest.json").read_text())
 
 
 # ------------------------------------------------------------------ Mod D
