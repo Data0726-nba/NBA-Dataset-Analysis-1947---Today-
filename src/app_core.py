@@ -132,9 +132,65 @@ def predict_game(home, away, date):
 
 
 @st.cache_data(show_spinner=False)
-def last_games(team, n=5):
+def last_games(team, season_start=None, n=5):
+    """Newest first; preseason games left out."""
     t = table("team_box")
-    return t[t["teamId"] == team].head(n)          # newest first
+    t = t[(t["teamId"] == team) & (t["gameId"] // 10_000_000 != 1)]
+    if season_start is not None:
+        t = t[t["season"].str[:4].astype(int) == season_start]
+    return t.head(n)
+
+
+@st.cache_data(show_spinner=False)
+def team_seasons():
+    return table("team_seasons").set_index(["teamId", "season_start"])
+
+
+def seasons_of(team):
+    return sorted(team_seasons().loc[team].index, reverse=True)
+
+
+def season_name(team, season_start):
+    return team_seasons().loc[(int(team), int(season_start)), "name"]
+
+
+def season_code(team, season_start):
+    return team_seasons().loc[(int(team), int(season_start)), "code"]
+
+
+SEASON_FACTORS = {"Elo ve galibiyet yüzdesi": ["elo_diff", "win_pct_diff", "win_rate_last5_diff"],
+                  "Hücum / savunma verimliliği": FACTORS["Hücum / savunma verimliliği"],
+                  "Sayı ortalamaları": ["avg_points_last5_diff", "avg_points_allowed_diff"]}
+
+
+@st.cache_data(show_spinner=False)
+def predict_seasons(home, away):
+    """Two teams from any seasons: home / away = (teamId, season_start).
+
+    Ratings and points are differences from the team's own league average, because scoring
+    levels differ between eras. Last-5 form is replaced by the season average; rest is equal.
+    """
+    s = team_seasons()
+    h, a = s.loc[home], s.loc[away]
+
+    def rel(t):
+        return {"elo": t["elo"], "win_pct": t["win_pct"], "win_rate_last5": t["win_pct"],
+                "off_rtg": t["off_rtg"] - t["lg_rtg"], "def_rtg": t["def_rtg"] - t["lg_rtg"],
+                "net_rtg": t["off_rtg"] - t["def_rtg"],
+                "avg_points_last5": t["pts"] - t["lg_pts"], "avg_points_allowed": t["opp"] - t["lg_pts"]}
+    rh, ra = rel(h), rel(a)
+    x = {f"{c}_diff": rh[c] - ra[c] for c in rh}
+    x.update(rest_diff=0, home_b2b=0, away_b2b=0)
+    bundle = model_a()
+    X = pd.DataFrame([x])[bundle["features"]].astype(float)
+
+    def predict(d):
+        return bundle["model"].predict_proba(d)[:, 1]
+
+    base, phi = shapley(predict, X, SEASON_FACTORS)
+    elo = 1 / (1 + 10 ** (-(x["elo_diff"] + bundle["elo"]["home_adv"]) / 400))
+    return {"p": float(predict(X)[0]), "base": float(base), "factors": phi, "elo": float(elo),
+            "home": h.to_dict(), "away": a.to_dict()}
 
 
 # ------------------------------------------------------------------ Mod B
