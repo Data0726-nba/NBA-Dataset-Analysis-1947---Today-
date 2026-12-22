@@ -1,0 +1,177 @@
+"""Data access and predictions for app.py (no Streamlit layout here)."""
+import json
+import pickle
+from itertools import combinations
+from math import factorial
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+import mod_a_features as maf
+import mod_b_features as mbf
+
+ROOT = Path(__file__).resolve().parents[1]
+READY = ROOT / "data" / "app_ready"
+
+TEAMS = {  # teamId: (city + name, short code)
+    1610612737: ("Atlanta Hawks", "ATL"), 1610612738: ("Boston Celtics", "BOS"),
+    1610612739: ("Cleveland Cavaliers", "CLE"), 1610612740: ("New Orleans Pelicans", "NOP"),
+    1610612741: ("Chicago Bulls", "CHI"), 1610612742: ("Dallas Mavericks", "DAL"),
+    1610612743: ("Denver Nuggets", "DEN"), 1610612744: ("Golden State Warriors", "GSW"),
+    1610612745: ("Houston Rockets", "HOU"), 1610612746: ("Los Angeles Clippers", "LAC"),
+    1610612747: ("Los Angeles Lakers", "LAL"), 1610612748: ("Miami Heat", "MIA"),
+    1610612749: ("Milwaukee Bucks", "MIL"), 1610612750: ("Minnesota Timberwolves", "MIN"),
+    1610612751: ("Brooklyn Nets", "BKN"), 1610612752: ("New York Knicks", "NYK"),
+    1610612753: ("Orlando Magic", "ORL"), 1610612754: ("Indiana Pacers", "IND"),
+    1610612755: ("Philadelphia 76ers", "PHI"), 1610612756: ("Phoenix Suns", "PHX"),
+    1610612757: ("Portland Trail Blazers", "POR"), 1610612758: ("Sacramento Kings", "SAC"),
+    1610612759: ("San Antonio Spurs", "SAS"), 1610612760: ("Oklahoma City Thunder", "OKC"),
+    1610612761: ("Toronto Raptors", "TOR"), 1610612762: ("Utah Jazz", "UTA"),
+    1610612763: ("Memphis Grizzlies", "MEM"), 1610612764: ("Washington Wizards", "WAS"),
+    1610612765: ("Detroit Pistons", "DET"), 1610612766: ("Charlotte Hornets", "CHA"),
+}
+TEAM_IDS = sorted(TEAMS, key=lambda t: TEAMS[t][0])
+
+
+def team_name(t):
+    return TEAMS[int(t)][0]
+
+
+def code(t):
+    return TEAMS[int(t)][1]
+
+
+@st.cache_data(show_spinner=False)
+def table(name):
+    return pd.read_parquet(READY / f"{name}.parquet")
+
+
+@st.cache_data(show_spinner=False, max_entries=200)
+def player_box(game_id):
+    return pd.read_parquet(READY / "player_box.parquet", filters=[("gameId", "==", int(game_id))])
+
+
+@st.cache_resource(show_spinner=False)
+def model_a():
+    with open(ROOT / "models" / "mod_a_winner.pkl", "rb") as f:
+        return pickle.load(f)
+
+
+@st.cache_resource(show_spinner=False)
+def model_b():
+    return joblib.load(ROOT / "models" / "mod_b_player.pkl")
+
+
+@st.cache_data(show_spinner=False)
+def band_b():
+    return json.loads((READY / "mod_b_band.json").read_text())
+
+
+def mae_for(target, prediction):
+    """Test MAE of predictions at a similar level."""
+    b = band_b()[target]
+    return b["mae"][int(np.digitize(prediction, b["edges"]))]
+
+
+# ------------------------------------------------------------------ Mod A
+FACTORS = {
+    "Elo farkı": ["elo_diff"],
+    "Hücum / savunma verimliliği": ["net_rtg_diff", "off_rtg_diff", "def_rtg_diff"],
+    "Sezon galibiyet yüzdesi": ["win_pct_diff"],
+    "Son 5 maç formu": ["win_rate_last5_diff", "avg_points_last5_diff", "avg_points_allowed_diff"],
+    "Dinlenme ve art arda maç": ["rest_diff", "home_b2b", "away_b2b"],
+}
+
+
+def shapley(predict, x, groups):
+    """Exact Shapley values against x = 0 (two equal, equally rested teams).
+
+    base + sum(values) == predict(x), so the values are percentage points.
+    """
+    names, n = list(groups), len(groups)
+    subsets = [s for r in range(n + 1) for s in combinations(range(n), r)]
+    X = np.zeros((len(subsets), x.shape[1]))
+    for row, s in enumerate(subsets):
+        for i in s:
+            cols = [x.columns.get_loc(c) for c in groups[names[i]]]
+            X[row, cols] = x.iloc[0, cols]
+    v = dict(zip(subsets, predict(pd.DataFrame(X, columns=x.columns))))
+    phi = {}
+    for i, name in enumerate(names):
+        phi[name] = sum(factorial(len(s)) * factorial(n - len(s) - 1) / factorial(n)
+                        * (v[tuple(sorted(s + (i,)))] - v[s]) for s in subsets if i not in s)
+    return v[()], phi
+
+
+@st.cache_data(show_spinner=False)
+def predict_game(home, away, date):
+    """Home win probability, factor contributions and both teams' pre-game numbers."""
+    s = table("team_state_a").set_index("teamId")
+    h, a = s.loc[home].copy(), s.loc[away].copy()
+    for t in (h, a):
+        t["days_rest"] = min(max((pd.Timestamp(date).normalize() - t["last_game"]).days, 0), maf.REST_CAP)
+        t["b2b"] = int(t["days_rest"] <= 1)
+    x = {f"{c}_diff": h[c] - a[c] for c in ["elo", "net_rtg", "off_rtg", "def_rtg", "win_pct", "win_rate_last5",
+                                           "avg_points_last5", "avg_points_allowed"]}
+    x.update(rest_diff=h["days_rest"] - a["days_rest"], home_b2b=h["b2b"], away_b2b=a["b2b"])
+    bundle = model_a()
+    X = pd.DataFrame([x])[bundle["features"]].astype(float)
+
+    def predict(d):
+        return bundle["model"].predict_proba(d)[:, 1]
+
+    base, phi = shapley(predict, X, FACTORS)
+    elo = 1 / (1 + 10 ** (-(x["elo_diff"] + bundle["elo"]["home_adv"]) / 400))
+    return {"p": float(predict(X)[0]), "base": float(base), "factors": phi, "elo": float(elo),
+            "home": h.to_dict(), "away": a.to_dict()}
+
+
+@st.cache_data(show_spinner=False)
+def last_games(team, n=5):
+    t = table("team_box")
+    return t[t["teamId"] == team].head(n)          # newest first
+
+
+# ------------------------------------------------------------------ Mod B
+def predict_player(pid, opp, is_home, date, out=(), starter=None):
+    state, teams = table("player_state_b"), table("team_state_b").set_index("teamId")
+    me = state[state["personId"] == pid].iloc[0]
+    starters = set(state.loc[state["starter_now"] == 1, "personId"])
+    if starter is not None:
+        (starters.add if starter else starters.discard)(pid)
+    rows = mbf.predict_rows(state, teams, me["playerteamId"], opp, is_home, date,
+                            [o for o in out if o != pid], starters)
+    b = model_b()
+    x = rows[rows["personId"] == pid][b["features"]].astype(float).fillna(b["fill"])
+    return {t: max(float(m.predict(x)[0]), 0.0) for t, m in b["models"].items()}
+
+
+def next_game(team):
+    s = table("schedule")
+    s = s[(s["homeTeamId"] == team) | (s["awayTeamId"] == team)]
+    return None if s.empty else s.iloc[0]
+
+
+# ------------------------------------------------------------------ Mod D
+SPACES = {"PCA": ["PC1", "PC2", "PC3", "PC4", "PC5"], "Autoencoder": ["AE_1", "AE_2", "AE_3"]}
+ARCHETYPES = {"Oyun kurucu (3)": "Skorer oyun kurucu", "Oyun kurucu (4)": "Top çalan oyun kurucu"}
+
+
+@st.cache_data(show_spinner=False)
+def player_space():
+    d = table("player_space").copy()
+    d["arketip"] = d["arketip"].replace(ARCHETYPES)
+    return d
+
+
+def similar(pid, season, space, same_season, n=5):
+    """n closest other players (each player once, with the closest season)."""
+    d = player_space()
+    me = d[(d["personId"] == pid) & (d["season"] == season)].iloc[0]
+    pool = d[(d["personId"] != pid) & ((d["season"] == season) | (not same_season))]
+    cols = SPACES[space]
+    dist = np.sqrt(((pool[cols] - me[cols].astype(float)) ** 2).sum(axis=1))
+    return me, pool.assign(mesafe=dist).sort_values("mesafe").drop_duplicates("personId").head(n)
