@@ -1,0 +1,496 @@
+"""NBA analytics demo.   Run:  streamlit run app.py"""
+import sys
+from html import escape
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).parent / "src"))
+import app_core as core
+
+st.set_page_config(page_title="NBA Analiz", page_icon="🏀", layout="wide")
+
+RED, WHITE, MUTED, GRID = "#c80037", "#eeeeee", "#9fb0b9", "#17343f"
+BLUE, ORANGE, AQUA = "#338ced", "#e76624", "#00a888"
+MONTHS = ["", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
+
+st.markdown("""<style>
+.block-container{padding-top:2.6rem;max-width:1180px}
+.stat{margin:0 0 13px}.stat .top{display:flex;justify-content:space-between;font-weight:600;font-size:.92rem;margin-bottom:5px}
+.stat .top span:nth-child(2){font-weight:600;text-align:center}
+.stat .bars{display:flex;gap:2px}.stat .half{flex:1;height:8px;background:#0a212b;display:flex;border-radius:2px;overflow:hidden}
+.stat .half:first-child{justify-content:flex-end}
+.panel{background:#07202b;border-radius:10px;padding:16px 18px;margin-bottom:14px}
+.score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;text-align:center}
+.score .t{font-size:1.1rem;font-weight:600}.score .s{font-size:2.5rem;font-weight:700;white-space:nowrap}
+.muted{color:#9fb0b9;font-size:.86rem}
+.prob{display:flex;gap:2px;height:16px;border-radius:4px;overflow:hidden;margin:10px 0}
+.form{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:.9rem}
+.chip{width:22px;height:22px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:.78rem;flex:none}
+.q{width:100%;border-collapse:collapse;font-size:.9rem}.q th{color:#9fb0b9;font-weight:500}
+.q td,.q th{padding:5px 8px;text-align:center;border-bottom:1px solid #17343f}.q td:first-child,.q th:first-child{text-align:left}
+@media(max-width:640px){.score{gap:8px}.score .t{font-size:.9rem;min-width:0}.score .s{font-size:1.5rem}.panel{padding:12px}}
+</style>""", unsafe_allow_html=True)
+
+
+# ------------------------------------------------------------------ helpers
+def num(v, d=1, sign=False):
+    return f"{v:{'+' if sign else ''}.{d}f}".replace(".", ",")
+
+
+def pct(v, d=1):
+    return "%" + num(100 * v, d)
+
+
+def day(d, year=False):
+    d = pd.Timestamp(d)
+    return f"{d.day} {MONTHS[d.month]}" + (f" {d.year}" if year else "")
+
+
+def label(s):
+    return f"{int(s)}-{(int(s) + 1) % 100:02d}"
+
+
+def html(s):
+    st.markdown(s, unsafe_allow_html=True)
+
+
+def stat_bars(rows):
+    """rows: (name, left value, right value, left text, right text, lower_is_better)."""
+    out = []
+    for name, l, r, lt, rt, low in rows:
+        l, r = (0 if pd.isna(v) else float(v) for v in (l, r))
+        total = l + r
+        lw, rw = (100 * l / total, 100 * r / total) if total else (0, 0)
+        lead = 0 if l == r else (1 if (l > r) != low else -1)
+        lc, rc = (RED if lead == 1 else WHITE), (RED if lead == -1 else WHITE)
+        out.append(f'<div class="stat"><div class="top"><span>{lt}</span><span>{escape(name)}</span><span>{rt}</span></div>'
+                   f'<div class="bars"><div class="half"><div style="width:{lw:.1f}%;background:{lc}"></div></div>'
+                   f'<div class="half"><div style="width:{rw:.1f}%;background:{rc}"></div></div></div></div>')
+    html('<div class="panel">' + "".join(out) + "</div>")
+
+
+def style(fig, height=320, legend=False, **layout):
+    fig.update_layout(height=height, margin=dict(l=8, r=8, t=30 if legend else 12, b=8), showlegend=legend,
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(color="#dfe7ea", size=13),
+                      legend=dict(orientation="h", y=1.12, x=0), hoverlabel=dict(bgcolor="#0b2530", font_color="#fff"),
+                      separators=",.", **layout)
+    fig.update_xaxes(gridcolor=GRID, zeroline=False, automargin=True)
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, automargin=True)
+    return fig
+
+
+def plot(fig, key):
+    st.plotly_chart(fig, key=key, width="stretch", config={"displayModeBar": False})
+
+
+def insight(number, meaning, advice):
+    st.markdown(f"**Sayı:** {number}  \n**İçgörü:** {meaning}  \n**Öneri:** {advice}")
+
+
+# ------------------------------------------------------------------ 1. match winner
+@st.fragment
+def tab_winner():
+    st.subheader("Maç kazananı simülatörü")
+    sched = core.table("schedule")
+    mode = st.segmented_control("Maç seçimi", ["Fikstürden", "Serbest eşleşme"], default="Fikstürden", key="a_mode")
+    if mode != "Serbest eşleşme" and len(sched):
+        s = sched.head(120).reset_index(drop=True)
+        i = st.selectbox("Maç (ev sahibi – deplasman)", s.index, key="a_game", format_func=lambda i:
+                         f"{day(s.date[i])} · {core.team_name(s.homeTeamId[i])} – {core.team_name(s.awayTeamId[i])}")
+        home, away, date = int(s.homeTeamId[i]), int(s.awayTeamId[i]), s.date[i].normalize()
+    else:
+        c1, c2, c3 = st.columns([2, 2, 1])
+        home = c1.selectbox("Ev sahibi", core.TEAM_IDS, format_func=core.team_name, key="a_home",
+                            index=core.TEAM_IDS.index(1610612747))
+        away = c2.selectbox("Deplasman", core.TEAM_IDS, format_func=core.team_name, key="a_away",
+                            index=core.TEAM_IDS.index(1610612750))
+        first = core.table("team_state_a")["last_game"].max() + pd.Timedelta(days=1)
+        date = pd.Timestamp(c3.date_input("Tarih", first, min_value=first, format="DD.MM.YYYY", key="a_date"))
+        if home == away:
+            st.warning("İki farklı takım seç.")
+            return
+    r = core.predict_game(home, away, date)
+    H, A = core.team_name(home), core.team_name(away)
+    html(f'<div class="panel"><div class="score"><div class="t">{H}<div class="muted">Ev sahibi</div></div>'
+         f'<div class="s">{pct(r["p"], 0)} – {pct(1 - r["p"], 0)}</div><div class="t">{A}<div class="muted">Deplasman</div></div></div>'
+         f'<div class="prob"><div style="width:{100 * r["p"]:.1f}%;background:{BLUE}"></div>'
+         f'<div style="flex:1;background:{ORANGE}"></div></div>'
+         f'<div class="muted">Kazanma olasılığı · {day(date, True)} · Yalnızca Elo\'ya göre ev sahibi {pct(r["elo"], 0)}</div></div>')
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.markdown("**Tahmini ne etkiledi? (SHAP)**")
+        f = sorted(r["factors"].items(), key=lambda kv: abs(kv[1]))
+        v = [100 * x for _, x in f]
+        fig = go.Figure(go.Bar(x=v, y=[k for k, _ in f], orientation="h", width=.55,
+                               marker=dict(color=[BLUE if x >= 0 else ORANGE for x in v], cornerradius=4),
+                               text=[num(x, 1, True) for x in v], textposition="outside", cliponaxis=False,
+                               hovertemplate="%{y}: %{x:+.1f} puan<extra></extra>"))
+        m = max(map(abs, v)) * 1.35 + .5
+        fig.add_vline(x=0, line_color=MUTED, line_width=1)
+        plot(style(fig, 290, xaxis=dict(range=[-m, m], title="Ev sahibinin olasılığına etkisi (yüzde puan)")), "a_shap")
+        st.caption(f"Başlangıç: eşit güçte ve eşit dinlenmiş iki takımda ev sahibi {pct(r['base'])} kazanır. "
+                   f"Etkiler eklenince {pct(r['p'])} olur. Mavi ev sahibinin, turuncu deplasmanın lehine.")
+    with right:
+        st.markdown("**Son 5 maç**")
+        for t in (home, away):
+            g = core.last_games(t)
+            rows = "".join(
+                f'<div class="form"><span class="chip" style="background:{"#0f7a4c" if w.win else "#8a2336"}">{"G" if w.win else "M"}</span>'
+                f'<span>{int(w.teamScore)}–{int(w.opponentScore)}</span><span>{core.code(w.opponentTeamId)} {"(ev)" if w.home else "(dep)"}</span>'
+                f'<span class="muted" style="margin-left:auto">{day(w.gameDate)}</span></div>' for w in g.itertuples())
+            html(f'<div class="panel" style="padding:10px 16px"><b>{core.team_name(t)}</b>{rows}</div>')
+    st.markdown(f"**Takım karşılaştırması** · {H} (sol), {A} (sağ)")
+    h, a = r["home"], r["away"]
+    stat_bars([("Elo", h["elo"], a["elo"], num(h["elo"], 0), num(a["elo"], 0), False),
+               ("Galibiyet yüzdesi", h["win_pct"], a["win_pct"], pct(h["win_pct"]), pct(a["win_pct"]), False),
+               ("Hücum verimliliği (100 pozisyonda sayı)", h["off_rtg"], a["off_rtg"], num(h["off_rtg"]), num(a["off_rtg"]), False),
+               ("Savunma verimliliği (100 pozisyonda yenen)", h["def_rtg"], a["def_rtg"], num(h["def_rtg"]), num(a["def_rtg"]), True),
+               ("Son 5 maç sayı ortalaması", h["avg_points_last5"], a["avg_points_last5"], num(h["avg_points_last5"]), num(a["avg_points_last5"]), False),
+               ("Son 5 maç yenen sayı", h["avg_points_allowed"], a["avg_points_allowed"], num(h["avg_points_allowed"]), num(a["avg_points_allowed"]), True)])
+    mt = core.model_a()["metrics_test"]
+    st.caption("Kırmızı: o istatistikte önde olan takım. Sezon değerleri, ilk maçlarda geçen sezonla harmanlanır. "
+               f"Modelin 2023-24 ve sonrasındaki doğruluğu: {pct(mt['accuracy'])}. Sakatlıkları görmez.")
+
+
+# ------------------------------------------------------------------ 2. player
+STATS = {"Sayı": ("points", "pts"), "Ribaund": ("reboundsTotal", "reb"), "Asist": ("assists", "ast")}
+
+
+@st.fragment
+def tab_player():
+    st.subheader("Oyuncunun sıradaki maçı")
+    ps = core.table("player_state_b").sort_values("pts_season", ascending=False).set_index("personId")
+    names = ps["name"] + " · " + ps["playerteamId"].map(core.code)
+    c1, c2, c3 = st.columns([2, 2, 1])
+    pid = c1.selectbox("Oyuncu", list(ps.index), format_func=names.get, key="b_player")
+    me = ps.loc[pid]
+    team = int(me["playerteamId"])
+    nxt = core.next_game(team)
+    opps = [t for t in core.TEAM_IDS if t != team]
+    at_home = True if nxt is None else nxt.homeTeamId == team
+    opp0 = opps[0] if nxt is None else int(nxt.awayTeamId if at_home else nxt.homeTeamId)
+    opp = c2.selectbox("Rakip (varsayılan: fikstürdeki sıradaki)", opps, index=opps.index(opp0),
+                       format_func=core.team_name, key=f"b_opp_{team}")
+    first = core.table("team_state_a")["last_game"].max() + pd.Timedelta(days=1)
+    date = c3.date_input("Tarih", first if nxt is None else nxt.date, min_value=first, format="DD.MM.YYYY", key=f"b_date_{team}")
+    c1, c2, c3 = st.columns([1, 1, 3])
+    home = c1.toggle("Ev sahibi", bool(at_home), key=f"b_home_{team}")
+    starter = c2.toggle("İlk beşte", bool(me["starter_now"]), key=f"b_start_{pid}")
+    mates = ps[(ps["playerteamId"] == team) & (ps.index != pid)]
+    out = c3.multiselect("Oynamayacak takım arkadaşları", list(mates.index), format_func=ps["name"].get, key=f"b_out_{pid}", placeholder="Eksik yok",
+                         default=list(mates.index[(mates["games_missed"] >= 2) & (mates["rot_pts"] > 0)]),
+                         help="Varsayılan: takımının son 2 maçında oynamayan rotasyon oyuncuları (15+ dakika).")
+    if me["games_missed"] >= 2:
+        st.warning(f"{me['name']} takımının son {int(me['games_missed'])} maçında oynamadı. Tahmin, oynayacağı varsayımıyla.")
+    p = core.predict_player(pid, opp, home, pd.Timestamp(date), out, starter)
+    mae, cover = {t: core.mae_for(t, v) for t, v in p.items()}, core.band_b()
+    for col, (tr, (c, s)) in zip(st.columns(3), STATS.items()):
+        with col.container(border=True):
+            st.metric(f"{tr} tahmini", num(p[c]), f"{num(p[c] - me[f'{s}_season'], 1, True)} sezon ortalamasına göre", delta_color="off")
+            st.markdown(f"Aralık: **{num(max(p[c] - mae[c], 0))} – {num(p[c] + mae[c])}**")
+    st.caption(f"Aralık = tahmin ± MAE (modelin benzer düzeydeki tahminlerde yaptığı ortalama hata). Test maçlarında gerçek değer bu aralığa sayıda {pct(cover['points']['within'], 0)}, "
+               f"ribaundda {pct(cover['reboundsTotal']['within'], 0)}, asistte {pct(cover['assists']['within'], 0)} oranında girdi.")
+
+    g = core.table("player_recent")
+    g = g[g["personId"] == pid].tail(10)
+    st.markdown(f"**Son {len(g)} maç ve tahmin**")
+    tr = st.segmented_control("İstatistik", list(STATS), default="Sayı", key="b_stat", label_visibility="collapsed") or "Sayı"
+    c, s = STATS[tr]
+    x = [f"{day(r.gameDateTimeEst)}<br>{'' if r.home else '@'}{core.code(r.opponentteamId)}" for r in g.itertuples()]
+    y = g[c].astype(float).tolist()
+    nx = f"{day(date)}<br>{'' if home else '@'}{core.code(opp)}"
+    if nx in x:
+        nx += " "
+    fig = go.Figure()
+    fig.add_scatter(x=x, y=y, mode="lines+markers", name="Gerçekleşen", line=dict(color=BLUE, width=2), marker=dict(size=8),
+                    hovertemplate="%{x}<br>" + tr + ": %{y:.0f}<extra></extra>")
+    fig.add_scatter(x=[nx], y=[p[c]], mode="markers+text", name="Tahmin (± MAE)", marker=dict(color=ORANGE, size=12, symbol="diamond"),
+                    text=[num(p[c])], textposition="middle right", cliponaxis=False,
+                    error_y=dict(type="data", array=[mae[c]], arrayminus=[min(mae[c], p[c])], color=ORANGE, thickness=2, width=8),
+                    hovertemplate="Tahmin: %{y:.1f}<extra></extra>")
+    fig.add_hline(y=float(me[f"{s}_season"]), line=dict(color=MUTED, width=1, dash="dot"),
+                  annotation_text=f"Sezon ort. {num(me[f'{s}_season'])}", annotation_position="top left", annotation_font_color=MUTED)
+    plot(style(fig, 360, True, xaxis=dict(type="category"), yaxis=dict(rangemode="tozero")), "b_trend")
+    with st.expander("Son maçların tablosu"):
+        box_table(g.iloc[::-1], by_game=True)
+
+
+# ------------------------------------------------------------------ 3. teams
+ERAS = {"Tüm dönemler": (1946, 2026), "Üçlük öncesi (1946–79)": (1946, 1978), "1980'ler–90'lar": (1979, 1998),
+        "2000'ler": (1999, 2013), "Üçlük devrimi (2014+)": (2014, 2026)}
+METRICS = {"Sayı ortalaması": ("pts", 1, ""), "Üçlük oranı (3PA / FGA)": ("three_rate", 100, "%"),
+           "Tempo (pozisyon)": ("pace", 1, ""), "Ev sahibi galibiyeti": ("home_win", 100, "%")}
+STYLE_COLORS = {"Tempo & Üçlük": BLUE, "Pota Altı": ORANGE, "Savunma Odaklı": AQUA}
+
+
+@st.fragment
+def tab_teams():
+    st.subheader("Takım performansı ve dönemler")
+    e = core.table("eras").set_index("season_start")
+    c1, c2 = st.columns([1, 2])
+    era = c1.selectbox("Dönem", list(ERAS), key="c_era")
+    lo, hi = c2.select_slider("Sezon aralığı", list(e.index), value=(max(ERAS[era][0], e.index.min()), min(ERAS[era][1], e.index.max())),
+                              format_func=label, key=f"c_range_{era}")
+    d = e.loc[lo:hi]
+    for col, (name, (c, k, u)) in zip(st.columns(4), METRICS.items()):
+        v = d[c].dropna()
+        with col.container(border=True):
+            if len(v):
+                delta = f"{num(k * (v.iloc[-1] - v.iloc[0]), 1, True)} ({label(v.index[0])} → {label(v.index[-1])})" if len(v) > 1 else None
+                st.metric(name, u + num(k * v.iloc[-1]), delta, delta_color="off")
+            else:
+                st.metric(name, "–", help="Bu dönem için veri yok.")
+    m = st.segmented_control("Grafik", list(METRICS), default="Sayı ortalaması", key="c_metric", label_visibility="collapsed") or "Sayı ortalaması"
+    c, k, u = METRICS[m]
+    v = (k * d[c]).dropna()
+    if v.empty:
+        st.info("Bu istatistik seçilen dönemde tutulmuyordu.")
+    else:
+        fig = go.Figure(go.Scatter(x=v.index, y=v, mode="lines" if len(v) > 1 else "markers", line=dict(color=BLUE, width=2), customdata=[label(i) for i in v.index],
+                                   hovertemplate="%{customdata}: " + u + "%{y:.1f}<extra></extra>"))
+        plot(style(fig, 300, hovermode="x", yaxis=dict(tickprefix=u)), "c_trend")
+        hi_s, lo_s = v.idxmax(), v.idxmin()
+        text = {"pts": ("Skor tempo ve şut seçimiyle dalgalanıyor; tek yönlü bir artış yok.", "Farklı dönemleri ham sayıyla değil, sezon ortalamasına göre kıyasla."),
+                "three_rate": ("Üçlük, yan silahtan hücumun ana parçasına dönüştü.", "Eski sezonlarla eğitilen modellerde üçlük oranını sezona göre ölçekle."),
+                "pace": ("Oyunun hızı dönemlere göre belirgin değişiyor.", "Takımları kıyaslarken 100 pozisyon başına değerleri kullan."),
+                "home_win": ("Saha avantajının büyüklüğü zamanla değişiyor.", "Tahmin modelinde saha avantajını güncel sezonlara göre ayarla.")}[c]
+        insight(f"En yüksek {u}{num(v.max())} ({label(hi_s)}), en düşük {u}{num(v.min())} ({label(lo_s)}).", *text)
+
+    st.divider()
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        st.markdown("**Art arda maç (back-to-back) etkisi**")
+        r = core.table("rest")
+        r = r[r["season_start"].between(lo, hi)]
+        if r.empty:
+            st.info("Dinlenme verisi 1999-00 sezonundan başlıyor.")
+        else:
+            t = r.groupby(["home", "rest"])[["games", "wins", "margin"]].sum()
+            t["wr"], t["m"] = 100 * t["wins"] / t["games"], t["margin"] / t["games"]
+            xs = ["Art arda", "1 gün", "2 gün", "3+ gün"]
+            fig = go.Figure()
+            for h, n, col in [(1, "Ev sahibi", BLUE), (0, "Deplasman", ORANGE)]:
+                q = t.loc[h].reindex([1, 2, 3, 4])
+                fig.add_bar(x=xs, y=q["wr"], name=n, marker=dict(color=col, cornerradius=4), text=[pct(z / 100, 0) for z in q["wr"]],
+                            textposition="outside", customdata=q["games"], hovertemplate=n + ", %{x}: %%{y:.1f} (%{customdata:,} maç)<extra></extra>")
+            plot(style(fig, 300, True, bargap=.3, bargroupgap=.06, yaxis=dict(range=[0, 75], tickprefix="%"), xaxis=dict(title="Maçlar arası dinlenme")), "c_rest")
+            b, o = {}, {}
+            for h in (1, 0):
+                b[h] = t.loc[(h, 1), "wr"]
+                q = t.loc[h].drop(index=1).sum()
+                o[h] = 100 * q["wins"] / q["games"]
+            insight(f"Deplasmanda art arda maçta galibiyet %{num(b[0])}, dinlenince %{num(o[0])}. Ev sahibinde %{num(b[1])} ve %{num(o[1])}.",
+                    "Dinlenmeden oynayan takımlar daha az kazanıyor." if b[0] < o[0] and b[1] < o[1] else "Bu dönemde etki net değil.",
+                    "Art arda maçlarda as oyuncuların süresini planla; tahminde dinlenme farkını kullan.")
+    with c2:
+        st.markdown("**2020 Bubble: seyircisiz maçlar**")
+        b = core.table("bubble").set_index("period")
+        x, y = b.loc["before"], b.loc["bubble"]
+        fig = go.Figure(go.Bar(x=["Sezonun normal bölümü", "Bubble"], y=[100 * x.home_win, 100 * y.home_win], width=.45, marker=dict(color=BLUE, cornerradius=4),
+                               text=[pct(x.home_win), pct(y.home_win)], textposition="outside", customdata=[x.games, y.games],
+                               hovertemplate="%{x}: %%{y:.1f} (%{customdata:.0f} maç)<extra></extra>"))
+        plot(style(fig, 300, yaxis=dict(range=[0, 75], tickprefix="%", title="'Ev sahibi' galibiyeti")), "c_bubble")
+        insight(f"Ev sahibi galibiyeti {pct(x.home_win)} → {pct(y.home_win)}; maç başına takım sayısı {num(x.pts)} → {num(y.pts)}.",
+                f"Fark {num(100 * abs(x.home_win - y.home_win))} puan. Bubble'da yalnızca {int(y.games)} maç oynandığı için tek başına kanıt sayılmaz.",
+                "Bubble maçlarında ev sahibi bilgisini modele normal saha avantajı gibi verme.")
+
+    st.divider()
+    st.markdown("**Takım oyun tarzı haritası**")
+    cl = core.table("clusters")
+    seasons = sorted(cl["season"].unique(), reverse=True)
+    c1, c2, c3 = st.columns([1, 2, 2])
+    ss = c1.selectbox("Sezon", ["Tümü"] + seasons, key="c_season")
+    view = c2.segmented_control("Eksenler", ["PCA", "Tempo ve üçlük", "Lig ortalamasına göre"], default="PCA", key="c_view") or "PCA"
+    hl = c3.selectbox("Takımı vurgula", [None] + core.TEAM_IDS, format_func=lambda t: "–" if t is None else core.team_name(t), key="c_team")
+    q = cl if ss == "Tümü" else cl[cl["season"] == ss]
+    cx, cy, tx, ty = {"PCA": ("x", "y", "1. bileşen", "2. bileşen"),
+                      "Tempo ve üçlük": ("pace_proxy", "3PAr", "Tempo (pozisyon)", "Üçlük oranı"),
+                      "Lig ortalamasına göre": ("pace_proxy_rel", "3PAr_rel", "Tempo (sezon ortalamasından fark)", "Üçlük oranı (sezon ortalamasından fark)")}[view]
+    fig = go.Figure()
+    one = ss != "Tümü"
+    for n, col in STYLE_COLORS.items():
+        z = q[q["play_style"] == n]
+        if len(z):
+            fig.add_scatter(x=z[cx], y=z[cy], mode="markers+text" if one else "markers", name=n, text=z["teamId"].map(core.code), textposition="top center",
+                            textfont=dict(size=11, color="#c9d5da"), marker=dict(size=9, color=col, opacity=.85 if hl is None else .3, line=dict(width=1, color="#00141e")),
+                            customdata=np.stack([z["season"], z["teamCity"] + " " + z["teamName"], (100 * z["win_rate"]).round(1)], axis=1),
+                            hovertemplate="%{customdata[1]} %{customdata[0]}<br>Galibiyet %%{customdata[2]}<extra>" + n + "</extra>")
+    if hl is not None:
+        z = q[q["teamId"] == hl]
+        fig.add_scatter(x=z[cx], y=z[cy], mode="markers", name=core.team_name(hl), marker=dict(size=13, color="rgba(0,0,0,0)", line=dict(width=2, color=WHITE)),
+                        customdata=np.stack([z["season"], z["play_style"]], axis=1), hovertemplate="%{customdata[0]}: %{customdata[1]}<extra></extra>")
+    plot(style(fig, 460, True, xaxis=dict(title=tx), yaxis=dict(title=ty)), "c_map")
+    w = cl.groupby("play_style")["win_rate"].agg(["mean", "size"])
+    insight("; ".join(f"{n}: galibiyet {pct(w.loc[n, 'mean'])}, {w.loc[n, 'size']} takım-sezon" for n in STYLE_COLORS) + ".",
+            "Üç tarz neredeyse aynı oranda kazanıyor. Kümeler büyük ölçüde dönemi ayırıyor: 2019-20'den beri her takım 'Tempo & Üçlük' kümesinde.",
+            "Güncel takımları ayırmak için 'Lig ortalamasına göre' görünümünü kullan.")
+    st.caption("2021-22 sezonu bazı istatistikleri hatalı olduğu için kümelemede yok.")
+
+
+# ------------------------------------------------------------------ 4. archetypes
+RADAR = {"PTS_36": "Sayı", "REB_36": "Ribaund", "AST_36": "Asist", "STL_36": "Top çalma", "BLK_36": "Blok", "3PAr": "Üçlük oranı", "TS_pct": "Şut verimi (TS%)"}
+
+
+@st.fragment
+def tab_archetypes():
+    st.subheader("Benzer oyuncu bulucu")
+    d = core.player_space()
+    latest = d.sort_values(["season", "PTS_36"], ascending=False).drop_duplicates("personId").set_index("personId")
+    c1, c2, c3, c4 = st.columns([2, 1, 1.4, 1.4])
+    ids = list(latest.index)
+    pid = c1.selectbox("Oyuncu", ids, format_func=latest["name"].get, key="d_player")
+    mine = d[d["personId"] == pid].sort_values("season", ascending=False)
+    season = c2.selectbox("Sezon", list(mine["season"]), key=f"d_season_{pid}")
+    space = c3.segmented_control("Benzerlik uzayı", list(core.SPACES), default="PCA", key="d_space") or "PCA"
+    same = c4.toggle("Yalnızca aynı sezon", key="d_same")
+    me, near = core.similar(pid, season, space, same)
+    st.markdown(f"**{me['name']}** · {season} · {me['position_detail']} · Arketip: **{me['arketip']}**")
+    left, right = st.columns([1.35, 1], gap="large")
+    with left:
+        st.markdown("**En yakın 5 oyuncu**")
+        t = near[["name", "season", "arketip", "mesafe", "PTS_36", "REB_36", "AST_36"]].copy()
+        t["name"] = t["name"] + " (" + t.pop("season") + ")"
+        t.columns = ["Oyuncu", "Arketip", "Mesafe", "SAY", "RİB", "AST"]
+        st.dataframe(t.style.format("{:.1f}", subset=["SAY", "RİB", "AST"], decimal=",").format("{:.2f}", subset=["Mesafe"], decimal=","),
+                     hide_index=True, width="stretch")
+        st.caption("Mesafe küçüldükçe benzerlik artar. Her oyuncu en benzer sezonuyla bir kez listelenir. "
+                   "Sayı, ribaund ve asist 36 dakikaya göre; en az 500 dakika oynanan sezonlar.")
+        other = st.selectbox("Radarda karşılaştır", list(near.index), format_func=lambda i: f"{near.loc[i, 'name']} ({near.loc[i, 'season']})",
+                             key=f"d_cmp_{pid}_{season}_{space}_{same}")
+        o = near.loc[other]
+    with right:
+        fig = go.Figure()
+        th = list(RADAR.values())
+        for z, col, rgba in [(me, BLUE, "rgba(51,140,237,.22)"), (o, ORANGE, "rgba(231,102,36,.18)")]:
+            r = [z[f"{k}_pct"] for k in RADAR]
+            raw = [num(100 * z[k]) + "%" if k in ("3PAr", "TS_pct") else num(z[k]) for k in RADAR]
+            fig.add_scatterpolar(r=r + r[:1], theta=th + th[:1], customdata=raw + raw[:1], name=f"{z['name']} ({z['season']})", fill="toself", fillcolor=rgba,
+                                 line=dict(color=col, width=2), hovertemplate="%{theta}: %{customdata} (yüzdelik %{r:.0f})<extra></extra>")
+        fig.update_polars(bgcolor="rgba(0,0,0,0)", radialaxis=dict(range=[0, 100], gridcolor=GRID, tickfont=dict(color=MUTED, size=10), tickvals=[25, 50, 75, 100]),
+                          angularaxis=dict(gridcolor=GRID))
+        style(fig, 430, True)
+        fig.update_layout(margin=dict(l=70, r=70, t=30, b=20), legend=dict(y=-.08, x=.5, xanchor="center"))
+        plot(fig, "d_radar")
+        st.caption("Eksen: 2000'den bu yana tüm oyuncu-sezonlar içindeki yüzdelik sıra (50 = ortanca).")
+
+
+# ------------------------------------------------------------------ 5. match centre
+def short(name):
+    p = name.split()
+    return name if len(p) < 2 else f"{' '.join(p[1:])} {p[0][0]}."
+
+
+def clock(m):
+    if pd.isna(m):
+        return "–"
+    s = int(round(60 * m))
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def box_table(p, by_game=False, height=None):
+    """Player box score, sortable by clicking a column header."""
+    first = ("MAÇ", [f"{day(r.gameDateTimeEst)} {'' if r.home else '@'}{core.code(r.opponentteamId)}" for r in p.itertuples()]) if by_game \
+        else ("OYUNCU", [short(n) for n in p["name"]])
+    f = lambda c: p[c].astype(float).to_numpy()
+    t = pd.DataFrame({first[0]: first[1], "TAKIM": [core.code(x) for x in p["playerteamId"]], "SAY": f("points"), "RİB": f("reboundsTotal"),
+                      "AST": f("assists"), "DAK": f("numMinutes"), "BŞ": f("fieldGoalsMade"), "ŞG": f("fieldGoalsAttempted"),
+                      "B2S": f("fieldGoalsMade") - f("threePointersMade"), "2SG": f("fieldGoalsAttempted") - f("threePointersAttempted"),
+                      "B3S": f("threePointersMade"), "3SG": f("threePointersAttempted"), "BSA": f("freeThrowsMade"), "SA": f("freeThrowsAttempted"),
+                      "TÇ": f("steals"), "BLK": f("blocks"), "TK": f("turnovers"), "+/-": f("plusMinusPoints")})
+    helps = {"BŞ": "Basket (isabetli şut)", "ŞG": "Şut denemesi", "B2S": "İsabetli 2 sayılık", "2SG": "2 sayılık denemesi", "B3S": "İsabetli 3 sayılık",
+             "3SG": "3 sayılık denemesi", "BSA": "İsabetli serbest atış", "SA": "Serbest atış denemesi", "TÇ": "Top çalma", "BLK": "Blok", "TK": "Top kaybı",
+             "DAK": "Oynanan süre", "+/-": "Oyuncu sahadayken skor farkı"}
+    dash = lambda v: "-" if pd.isna(v) or v == 0 else f"{v:.0f}"
+    s = t.style.format(dash, subset=list(t.columns[2:])).format(clock, subset=["DAK"]) \
+        .set_properties(subset=["SAY"], **{"background-color": "#12303c", "font-weight": "700"})
+    st.dataframe(s, hide_index=True, width="stretch", height=height or 35 * (len(t) + 1) + 3,
+                 column_config={first[0]: st.column_config.TextColumn(pinned=True), **{k: st.column_config.NumberColumn(help=v) for k, v in helps.items()}})
+
+
+@st.fragment
+def tab_games():
+    st.subheader("Maç merkezi")
+    tb = core.table("team_box")
+    c1, c2, c3 = st.columns([1, 1.6, 3])
+    season = c1.selectbox("Sezon", sorted(tb["season"].unique(), reverse=True), key="e_season")
+    team = c2.selectbox("Takım", [None] + core.TEAM_IDS, format_func=lambda t: "Tüm takımlar" if t is None else core.team_name(t), key="e_team")
+    s = tb[(tb["season"] == season) & (tb["home"] == 1)]
+    if team is not None:
+        s = s[(s["teamId"] == team) | (s["opponentTeamId"] == team)]
+    s = s.set_index("gameId")
+    gid = c3.selectbox("Maç", list(s.index), key=f"e_game_{season}_{team}", format_func=lambda g:
+                       f"{day(s.gameDate[g], True)} · {core.code(s.teamId[g])} {s.teamScore[g]}–{s.opponentScore[g]} {core.code(s.opponentTeamId[g])}")
+    if gid is None:
+        st.info("Bu seçimde maç yok.")
+        return
+    g = tb[tb["gameId"] == gid]
+    h, a = g[g["home"] == 1].iloc[0], g[g["home"] == 0].iloc[0]
+    kind = {"Regular Season": "Normal sezon", "Playoffs": "Play-off", "Play-in Tournament": "Play-in"}.get(h["gameType"], "")
+    full = lambda t: escape(f"{t['teamCity']} {t['teamName']}")
+    q = [f"q{i}Points" for i in range(1, 5)] + (["otAllPoints"] if max(h["otAllPoints"], a["otAllPoints"]) > 0 else [])
+    html(f'<div class="panel"><div class="score"><div class="t">{full(h)}<div class="muted">Ev sahibi</div></div>'
+         f'<div><div class="s">{h.teamScore} – {a.teamScore}</div><div class="muted">{day(h.gameDate, True)} · {kind}</div></div>'
+         f'<div class="t">{full(a)}<div class="muted">Deplasman</div></div></div></div>')
+    quarters_ok = all(abs(t[q].sum() - t["teamScore"]) < 1 for t in (h, a))
+    if quarters_ok:
+        head = "".join(f"<th>{x}</th>" for x in ["1Ç", "2Ç", "3Ç", "4Ç", "UZ"][:len(q)])
+        html('<div class="panel"><table class="q"><tr><th></th>' + head + "<th>T</th></tr>" + "".join(
+            f"<tr><td>{core.code(t.teamId)}</td>" + "".join(f"<td>{int(t[c])}</td>" for c in q) + f"<td><b>{t.teamScore}</b></td></tr>" for t in (h, a)) + "</table></div>")
+
+    view = st.segmented_control("Görünüm", ["Takım istatistikleri", "Oyuncular"], default="Takım istatistikleri", key="e_view", label_visibility="collapsed")
+    if view != "Oyuncular":
+        def n(name, c, low=False):
+            return name, h[c], a[c], num(h[c], 0), num(a[c], 0), low
+
+        def two(t):
+            return t["fieldGoalsMade"] - t["threePointersMade"], t["fieldGoalsAttempted"] - t["threePointersAttempted"]
+
+        def rate(name, hm, ha, am, aa):
+            l, r = (hm / ha if ha else 0), (am / aa if aa else 0)
+            return name, l, r, pct(l), pct(r), False
+        (h2, h2a), (a2, a2a) = two(h), two(a)
+        r = lambda name, m, t: rate(name, h[m], h[t], a[m], a[t])
+        c1, c2 = st.columns(2, gap="large")
+        with c1:
+            st.markdown("**Şutlar**")
+            stat_bars([n("Şut Denemeleri", "fieldGoalsAttempted"), n("İsabetli Şut", "fieldGoalsMade"), r("Şut Yüzdesi", "fieldGoalsMade", "fieldGoalsAttempted"),
+                       ("2 Sayılık Şut Denemesi", h2a, a2a, num(h2a, 0), num(a2a, 0), False), ("2 Sayılık İsabetli Şut", h2, a2, num(h2, 0), num(a2, 0), False),
+                       rate("2 Sayılık Şut Yüzdesi", h2, h2a, a2, a2a), n("3 Sayılık Şut Denemesi", "threePointersAttempted"), n("3 Sayılık İsabetli Şut", "threePointersMade"),
+                       r("3 Sayılık Şut Yüzdesi", "threePointersMade", "threePointersAttempted"), n("Serbest Atış Denemesi", "freeThrowsAttempted"),
+                       n("İsabetli Serbest Atış", "freeThrowsMade"), r("Serbest Atış Yüzdesi", "freeThrowsMade", "freeThrowsAttempted")])
+        with c2:
+            st.markdown("**Oyun**")
+            rows = [n("Ribaund", "reboundsTotal"), n("Hücum Ribaundu", "reboundsOffensive"), n("Savunma Ribaundu", "reboundsDefensive"), n("Asist", "assists"),
+                    n("Top Çalma", "steals"), n("Blok", "blocks"), n("Top Kaybı", "turnovers", True), n("Faul", "foulsPersonal", True)]
+            if season != "2021-22":       # these columns are broken in the source that season
+                rows += [n("Boyalı Alan Sayısı", "pointsInThePaint"), n("Hızlı Hücum Sayısı", "pointsFastBreak"),
+                         n("İkinci Şans Sayısı", "pointsSecondChance"), n("Yedeklerin Sayısı", "benchPoints")]
+            stat_bars([x for x in rows if x[1] + x[2] > 0])
+        st.caption(f"Sol {core.code(h.teamId)}, sağ {core.code(a.teamId)}. Kırmızı: önde olan takım (top kaybı ve faulde az olan).")
+    else:
+        p = core.player_box(gid)
+        if p.empty:
+            st.info("Bu maçın oyuncu istatistikleri veride yok.")
+            return
+        who = st.segmented_control("Takım filtresi", ["Tümü", core.code(h.teamId), core.code(a.teamId)], default="Tümü", key=f"e_who_{gid}", label_visibility="collapsed")
+        if who and who != "Tümü":
+            p = p[p["playerteamId"].map(core.code) == who]
+        box_table(p.sort_values(["points", "numMinutes"], ascending=False))
+        st.caption("Sıralamak için sütun başlığına tıkla. Kısaltmanın açıklaması için başlığın üzerine gel.")
+
+
+# ------------------------------------------------------------------ page
+if not (core.READY / "schedule.parquet").exists():
+    st.error("Uygulama verisi yok. Önce şunu çalıştır: python src/build_app_data.py")
+    st.stop()
+st.title("🏀 NBA Analiz ve Tahmin")
+st.caption(f"Veriler {day(core.table('team_box')['gameDate'].max(), True)} tarihine kadar. Tahminler o günkü forma dayanır.")
+for tab, draw in zip(st.tabs(["Maç Tahmini", "Oyuncu Tahmini", "Takım Analizi", "Benzer Oyuncular", "Maç Merkezi"]),
+                     [tab_winner, tab_player, tab_teams, tab_archetypes, tab_games]):
+    with tab:
+        draw()
