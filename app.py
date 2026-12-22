@@ -102,34 +102,60 @@ def insight(number, meaning, advice):
 
 
 # ------------------------------------------------------------------ 1. match winner
+OLD_NAMES = {1610612760: "eski Seattle", 1610612751: "eski New Jersey", 1610612763: "eski Vancouver", 1610612766: "eski Bobcats"}
+NOW = int(core.table("team_state_a")["last_game"].max().year - (core.table("team_state_a")["last_game"].max().month < 8))
+
+
+def pick_team(col, title, key, default):
+    """Team and season selectors; returns (teamId, season_start)."""
+    c1, c2 = col.columns([1.9, 1])
+    team = c1.selectbox(title, core.TEAM_IDS, index=core.TEAM_IDS.index(default), key=key,
+                        format_func=lambda t: core.team_name(t) + (f" ({OLD_NAMES[t]})" if t in OLD_NAMES else ""))
+    return team, c2.selectbox("Sezon", core.seasons_of(team), format_func=label, key=f"{key}_season_{team}")
+
+
+def season_story(t):
+    s = f"Normal sezon {t['reg_w']:.0f}-{t['reg_l']:.0f}"
+    if t["po_w"] + t["po_l"] > 0:
+        s += f" · Playoff {t['po_w']:.0f}-{t['po_l']:.0f}"
+    return s + {"champion": " · 🏆 Şampiyon", "finalist": " · Finalist"}.get(t["final"], "")
+
+
 @st.fragment
 def tab_winner():
     st.subheader("Maç kazananı simülatörü")
     sched = core.table("schedule")
     mode = st.segmented_control("Maç seçimi", ["Fikstürden", "Serbest eşleşme"], default="Fikstürden", key="a_mode")
+    hs = as_ = NOW
     if mode != "Serbest eşleşme" and len(sched):
         s = sched.head(120).reset_index(drop=True)
         i = st.selectbox("Maç (ev sahibi – deplasman)", s.index, key="a_game", format_func=lambda i:
                          f"{day(s.date[i])} · {core.team_name(s.homeTeamId[i])} – {core.team_name(s.awayTeamId[i])}")
         home, away, date = int(s.homeTeamId[i]), int(s.awayTeamId[i]), s.date[i].normalize()
     else:
-        c1, c2, c3 = st.columns([2, 2, 1])
-        home = c1.selectbox("Ev sahibi", core.TEAM_IDS, format_func=core.team_name, key="a_home",
-                            index=core.TEAM_IDS.index(1610612747))
-        away = c2.selectbox("Deplasman", core.TEAM_IDS, format_func=core.team_name, key="a_away",
-                            index=core.TEAM_IDS.index(1610612750))
-        first = core.table("team_state_a")["last_game"].max() + pd.Timedelta(days=1)
-        date = pd.Timestamp(c3.date_input("Tarih", first, min_value=first, format="DD.MM.YYYY", key="a_date"))
-        if home == away:
-            st.warning("İki farklı takım seç.")
+        c1, c2 = st.columns(2, gap="large")
+        home, hs = pick_team(c1, "Ev sahibi", "a_home", 1610612747)
+        away, as_ = pick_team(c2, "Deplasman", "a_away", 1610612750)
+        if (home, hs) == (away, as_):
+            st.warning("Aynı takımın aynı sezonunu kendisiyle eşleştiremezsin. Farklı bir takım ya da sezon seç.")
             return
-    r = core.predict_game(home, away, date)
-    H, A = core.team_name(home), core.team_name(away)
-    html(f'<div class="panel"><div class="score"><div class="t">{H}<div class="muted">Ev sahibi</div></div>'
-         f'<div class="s">{pct(r["p"], 0)} – {pct(1 - r["p"], 0)}</div><div class="t">{A}<div class="muted">Deplasman</div></div></div>'
+        if hs == as_ == NOW:
+            first = core.table("team_state_a")["last_game"].max() + pd.Timedelta(days=1)
+            date = pd.Timestamp(st.columns([1, 3])[0].date_input("Tarih", first, min_value=first, format="DD.MM.YYYY", key="a_date"))
+    history = not hs == as_ == NOW            # at least one team from a past season
+    r = core.predict_seasons((home, hs), (away, as_)) if history else core.predict_game(home, away, date)
+    if history:
+        H, A = (f"{label(y)} {core.season_name(t, y)}" for t, y in [(home, hs), (away, as_)])
+        sub = [f"{side} · {season_story(r[k])}" for side, k in [("Ev sahibi", "home"), ("Deplasman", "away")]]
+    else:
+        H, A = core.team_name(home), core.team_name(away)
+        sub = ["Ev sahibi", "Deplasman"]
+    html(f'<div class="panel"><div class="score"><div class="t">{H}<div class="muted">{sub[0]}</div></div>'
+         f'<div class="s">{pct(r["p"], 0)} – {pct(1 - r["p"], 0)}</div><div class="t">{A}<div class="muted">{sub[1]}</div></div></div>'
          f'<div class="prob"><div style="width:{100 * r["p"]:.1f}%;background:{BLUE}"></div>'
          f'<div style="flex:1;background:{ORANGE}"></div></div>'
-         f'<div class="muted">Kazanma olasılığı · {day(date, True)} · Yalnızca Elo\'ya göre ev sahibi {pct(r["elo"], 0)}</div></div>')
+         f'<div class="muted">Kazanma olasılığı · {"Farklı sezonlardan varsayımsal maç" if hs != as_ else label(hs) + " sezon performansına göre" if history else day(date, True)}'
+         f' · Yalnızca Elo\'ya göre ev sahibi {pct(r["elo"], 0)}</div></div>')
 
     left, right = st.columns(2, gap="large")
     with left:
@@ -146,16 +172,33 @@ def tab_winner():
         st.caption(f"Başlangıç: eşit güçte ve eşit dinlenmiş iki takımda ev sahibi {pct(r['base'])} kazanır. "
                    f"Etkiler eklenince {pct(r['p'])} olur. Mavi ev sahibinin, turuncu deplasmanın lehine.")
     with right:
-        st.markdown("**Son 5 maç**")
-        for t in (home, away):
-            g = core.last_games(t)
+        st.markdown("**Sezonun son 5 maçı**" if history else "**Son 5 maç**")
+        for t, y, n in [(home, hs, H), (away, as_, A)]:
             rows = "".join(
                 f'<div class="form"><span class="chip" style="background:{"#0f7a4c" if w.win else "#8a2336"}">{"G" if w.win else "M"}</span>'
-                f'<span>{int(w.teamScore)}–{int(w.opponentScore)}</span><span>{core.code(w.opponentTeamId)} {"(ev)" if w.home else "(dep)"}</span>'
-                f'<span class="muted" style="margin-left:auto">{day(w.gameDate)}</span></div>' for w in g.itertuples())
-            html(f'<div class="panel" style="padding:10px 16px"><b>{core.team_name(t)}</b>{rows}</div>')
+                f'<span>{int(w.teamScore)}–{int(w.opponentScore)}</span><span>{core.season_code(w.opponentTeamId, y)} {"(ev)" if w.home else "(dep)"}</span>'
+                f'<span class="muted" style="margin-left:auto">{day(w.gameDate, y != NOW)}</span></div>' for w in core.last_games(t, y).itertuples())
+            html(f'<div class="panel" style="padding:10px 16px"><b>{n}</b>{rows}</div>')
+        if history:
+            st.caption("Bu maçlar bilgi amaçlı. Tahmin, sezonun geneline dayanır.")
     st.markdown(f"**Takım karşılaştırması** · {H} (sol), {A} (sağ)")
     h, a = r["home"], r["away"]
+    if history:
+        def index(name, c, lg, low):
+            l, q = 100 * h[c] / h[lg], 100 * a[c] / a[lg]
+            return name, l, q, num(l), num(q), low
+        stat_bars([("Elo", h["elo"], a["elo"], num(h["elo"], 0), num(a["elo"], 0), False),
+                   ("Galibiyet yüzdesi", h["win_pct"], a["win_pct"], pct(h["win_pct"]), pct(a["win_pct"]), False),
+                   index("Hücum verimliliği (lig ortalaması = 100)", "off_rtg", "lg_rtg", False),
+                   index("Savunma verimliliği (lig ortalaması = 100, düşük iyi)", "def_rtg", "lg_rtg", True),
+                   index("Attığı sayı (lig ortalaması = 100)", "pts", "lg_pts", False),
+                   index("Yediği sayı (lig ortalaması = 100, düşük iyi)", "opp", "lg_pts", True)])
+        st.caption(f"Kırmızı: o istatistikte önde olan takım. Ham sayı ortalamaları {num(h['pts'])} ve {num(a['pts'])}; lig ortalamaları o sezonlarda "
+                   f"{num(h['lg_pts'])} ve {num(a['lg_pts'])}. Her takım kendi sezonunun lig ortalamasına göre ölçülür. Bu, takımların kendi rakiplerine "
+                   "ne kadar üstün olduğunu karşılaştırır; dönemler arasında oyunun ne kadar geliştiğini ölçmez. Gerçekte oynanmadığı için sonucu doğrulanamaz.")
+        if 1999 in (hs, as_):
+            st.caption("1999-00 sezonunun ayrıntılı istatistikleri Ocak 2000'de başlıyor.")
+        return
     stat_bars([("Elo", h["elo"], a["elo"], num(h["elo"], 0), num(a["elo"], 0), False),
                ("Galibiyet yüzdesi", h["win_pct"], a["win_pct"], pct(h["win_pct"]), pct(a["win_pct"]), False),
                ("Hücum verimliliği (100 pozisyonda sayı)", h["off_rtg"], a["off_rtg"], num(h["off_rtg"]), num(a["off_rtg"]), False),
@@ -440,8 +483,8 @@ def tab_games():
         return
     g = tb[tb["gameId"] == gid]
     h, a = g[g["home"] == 1].iloc[0], g[g["home"] == 0].iloc[0]
-    kind = {"Regular Season": "Normal sezon", "Playoffs": "Play-off", "Play-in Tournament": "Play-in"}.get(h["gameType"], "")
-    full = lambda t: escape(f"{t['teamCity']} {t['teamName']}")
+    kind = {1: "Hazırlık maçı", 2: "Normal sezon", 4: "Playoff", 5: "Play-in", 6: "Kupa finali"}.get(gid // 10_000_000, "")
+    full = lambda t: escape(core.season_name(t["teamId"], season[:4]))
     q = [f"q{i}Points" for i in range(1, 5)] + (["otAllPoints"] if max(h["otAllPoints"], a["otAllPoints"]) > 0 else [])
     html(f'<div class="panel"><div class="score"><div class="t">{full(h)}<div class="muted">Ev sahibi</div></div>'
          f'<div><div class="s">{h.teamScore} – {a.teamScore}</div><div class="muted">{day(h.gameDate, True)} · {kind}</div></div>'

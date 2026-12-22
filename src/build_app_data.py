@@ -118,6 +118,67 @@ def player_space():
     return a
 
 
+def team_seasons(joined, elo):
+    """One row per team and season (1999-00 -> today), measured against that season's league average,
+    so that teams from different eras can be compared.
+
+    The first digit of a gameId tells the kind of game: 1 preseason, 2 regular season, 4 playoffs,
+    5 play-in, 6 cup final (gameType is wrong for preseason and for the 2021-22 playoffs).
+    """
+    tg = maf.load_team_games(DATA / "Games_join_TeamStatistics.parquet")
+    kind = tg["gameId"] // 10_000_000
+    d = tg[kind != 1].copy()
+    d["poss"] = d["fieldGoalsAttempted"] + 0.44 * d["freeThrowsAttempted"] - d["reboundsOffensive"] + d["turnovers"]
+    d["poss"] = d.groupby("gameId")["poss"].transform("mean")
+    k = ["season_start", "teamId"]
+    t = d.groupby(k).agg(games=("win", "size"), win_pct=("win", "mean"), pts=("teamScore", "mean"),
+                         opp=("opponentScore", "mean"), p=("teamScore", "sum"), o=("opponentScore", "sum"),
+                         poss=("poss", "sum")).reset_index()
+    t["off_rtg"], t["def_rtg"] = 100 * t["p"] / t["poss"], 100 * t["o"] / t["poss"]
+
+    # Elo after the season's last game
+    e = maf.elo_table(tg, **elo).merge(tg.loc[tg["home"] == 1, ["gameId", "gameDay", "teamId", "opponentTeamId", "season_start", "win"]], on="gameId")
+    delta = elo["k"] * (e["win"] - e["elo_prob"])
+    after = pd.concat([e.assign(elo=e["elo_home"] + delta),
+                       e.assign(elo=e["elo_away"] - delta, teamId=e["opponentTeamId"])]).sort_values(["gameDay", "gameId"])
+    t = t.merge(after.groupby(k)["elo"].last().reset_index(), on=k)
+
+    # The running season: same blended values as the match simulator
+    now = t["season_start"] == t["season_start"].max()
+    state = pd.read_parquet(OUT / "team_state_a.parquet").set_index("teamId")
+    for c in ["elo", "win_pct", "off_rtg", "def_rtg"]:
+        t.loc[now, c] = t.loc[now, "teamId"].map(state[c])
+
+    league = d.groupby("season_start").agg(p=("teamScore", "sum"), poss=("poss", "sum"), lg_pts=("teamScore", "mean"))
+    league["lg_rtg"] = 100 * league["p"] / league["poss"]
+    t = t.drop(columns=["p", "o", "poss"]).merge(league[["lg_pts", "lg_rtg"]].reset_index(), on="season_start")
+
+    # Records from Games.csv (complete also for 1999-00, whose box scores start in January)
+    g = pd.read_csv(DATA / "Games.csv", low_memory=False, usecols=["gameId", "gameDateTimeEst", "hometeamId", "awayteamId", "homeScore", "awayScore"])
+    g["kind"], g["yy"] = g["gameId"] // 10_000_000, g["gameId"] // 100_000 % 100
+    g = g[g["kind"].isin([2, 4]) & (g["homeScore"] > 0)].drop_duplicates("gameId")
+    g["season_start"] = np.where(g["yy"] > 45, 1900, 2000) + g["yy"]
+    hw = g["homeScore"] > g["awayScore"]
+    r = pd.concat([g.assign(teamId=g["hometeamId"], w=hw), g.assign(teamId=g["awayteamId"], w=~hw)])
+    r["w"] = r["w"].astype(int)
+    for kd, n in [(2, "reg"), (4, "po")]:
+        x = r[r["kind"] == kd].groupby(k)["w"].agg(["sum", "size"])
+        x = pd.DataFrame({f"{n}_w": x["sum"], f"{n}_l": x["size"] - x["sum"]}).reset_index()
+        t = t.merge(x, on=k, how="left")
+    t[["po_w", "po_l"]] = t[["po_w", "po_l"]].fillna(0).astype(int)
+    final = r[(r["kind"] == 4)].sort_values("gameDateTimeEst").groupby("season_start").tail(2)
+    final = final[~final["season_start"].isin(t.loc[now, "season_start"])].set_index(k)["w"]
+    t["final"] = pd.MultiIndex.from_frame(t[k]).map(final).map({1: "champion", 0: "finalist"}).fillna("")
+
+    h = pd.read_csv(DATA / "TeamHistories.csv")
+    h = h[h["league"] == "NBA"]
+    n = t[k].merge(h, on="teamId")
+    n = n[n["season_start"].between(n["seasonFounded"], n["seasonActiveTill"])].drop_duplicates(k, keep="last")
+    n["name"], n["code"] = n["teamCity"] + " " + n["teamName"], n["teamAbbrev"].str.strip().replace({"NJ": "NJN", "SAN": "SAS"})
+    t = t.merge(n[k + ["name", "code"]], on=k, how="left", validate="one_to_one")
+    save(t.sort_values(["teamId", "season_start"]), "team_seasons")
+
+
 def season_forecast(n=10_000):
     """Rest of the season, play-in and playoffs, n times with Mod A."""
     tb, sch = pd.read_parquet(OUT / "team_box.parquet"), pd.read_parquet(OUT / "schedule.parquet")
@@ -147,6 +208,8 @@ def main():
     # Mod A
     bundle = pickle.load(open(ROOT / "models" / "mod_a_winner.pkl", "rb"))
     save(mod_a_state(maf.load_team_games(DATA / "Games_join_TeamStatistics.parquet"), bundle["elo"]), "team_state_a")
+
+    team_seasons(joined, bundle["elo"])
 
     # Mod B
     state, team_state = mbf.next_game_state(players[mbf.RAW_COLS])
