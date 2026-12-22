@@ -30,6 +30,16 @@ st.markdown("""<style>
 .prob{display:flex;gap:2px;height:16px;border-radius:4px;overflow:hidden;margin:10px 0}
 .form{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:.9rem}
 .chip{width:22px;height:22px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:.78rem;flex:none}
+.st{width:100%;border-collapse:collapse;font-size:.88rem;border:0!important}.st th{color:#9fb0b9;font-weight:500}
+.st td,.st th{padding:6px 7px;text-align:right;border:0!important;border-bottom:1px solid #17343f!important;white-space:nowrap}
+.st td:nth-child(2),.st th:nth-child(2){text-align:left;width:99%;white-space:normal}.st tr.cut td{border-bottom:2px solid #6d828c!important}
+.zone{display:inline-block;width:4px;height:15px;border-radius:2px;margin-right:7px;vertical-align:-2px}
+.bracket{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px}.bracket .col{flex:1 0 128px;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
+.bracket .games{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
+.bracket .h{color:#9fb0b9;font-size:.8rem;text-align:center}
+.m{background:#07202b;border-radius:8px;padding:7px 9px;font-size:.86rem}.m .r{display:flex;gap:7px;padding:2px 0;color:#9fb0b9}.m .r.w{color:#fff;font-weight:700}
+.m .r .sd{width:16px;text-align:right;font-weight:400;color:#9fb0b9}.m .r .sc{margin-left:auto}.m .p{font-size:.76rem;color:#9fb0b9;padding-top:3px;border-top:1px solid #17343f;margin-top:3px}
+.m.final{outline:2px solid #c80037}
 .q{width:100%;border-collapse:collapse;font-size:.9rem}.q th{color:#9fb0b9;font-weight:500}
 .q td,.q th{padding:5px 8px;text-align:center;border-bottom:1px solid #17343f}.q td:first-child,.q th:first-child{text-align:left}
 @media(max-width:640px){.score{gap:8px}.score .t{font-size:.9rem;min-width:0}.score .s{font-size:1.5rem}.panel{padding:12px}}
@@ -484,13 +494,125 @@ def tab_games():
         st.caption("Sıralamak için sütun başlığına tıkla. Kısaltmanın açıklaması için başlığın üzerine gel.")
 
 
+# ------------------------------------------------------------------ 6. season forecast
+ZONES = {"Playoff": "#00a888", "Play-in": "#d28e05", "Playoff dışı": "#4a5d66"}
+
+
+def zone(seed):
+    return "Playoff" if seed <= 6 else "Play-in" if seed <= 10 else "Playoff dışı"
+
+
+def chance(p):
+    return "&lt;%1" if 0 < p < .01 else "&gt;%99" if .99 < p < 1 else pct(p, 0)
+
+
+def standings(t, forecast):
+    head = "<th>#</th><th>Takım</th><th>Şu an</th><th>Sezon sonu</th>" + ("<th>Aralık</th><th>Playoff</th>" if forecast else "")
+    body = ""
+    for r in t.itertuples():
+        w = int(round(r.wins))
+        extra = f"<td>{r.wins_lo:.0f}–{r.wins_hi:.0f}</td><td>{chance(r.playoff)}</td>" if forecast else ""
+        body += (f'<tr class="{"cut" if r.seed in (6, 10) else ""}"><td><span class="zone" style="background:{ZONES[zone(r.seed)]}"></span>{r.seed}</td>'
+                 f"<td>{core.team_name(r.teamId)}</td><td>{r.wins_now}-{r.losses_now}</td><td><b>{w}-{82 - w}</b></td>{extra}</tr>")
+    return f'<div class="panel"><table class="st"><tr>{head}</tr>{body}</table></div>'
+
+
+def matchup(m, forecast):
+    def line(team, seed, won, score):
+        s = "" if pd.isna(score) else int(score)
+        return f'<div class="r {"w" if won else ""}"><span class="sd">{seed}</span><span>{core.code(team)}</span><span class="sc">{s}</span></div>'
+    p = f'<div class="p">{core.code(m.high if m.high_won else m.low)} {pct(m.prob, 0)}</div>' if forecast else ""
+    return (f'<div class="m{" final" if m.round == "Final" else ""}">' + line(m.high, m.high_seed, m.high_won, m.high_wins)
+            + line(m.low, m.low_seed, not m.high_won, m.low_wins) + p + "</div>")
+
+
+def bracket(b, forecast):
+    def column(conf, rnd, title):
+        x = b[(b["conf"] == conf) & (b["round"] == rnd)]
+        return f'<div class="col"><div class="h">{title}</div><div class="games">' + "".join(matchup(m, forecast) for m in x.itertuples()) + "</div></div>"
+    for conf, col in zip(["Batı", "Doğu"], st.columns(2, gap="large")):
+        x = list(b[(b["conf"] == conf) & (b["round"] == "Play-in")].itertuples())
+        with col:
+            st.markdown(f"**{conf} play-in**")
+            html('<div class="bracket">' + "".join(f'<div class="col" style="justify-content:flex-start"><div class="h">{t}</div>{matchup(m, forecast)}</div>'
+                                                   for t, m in zip(["7–8 maçı", "9–10 maçı", "Son bilet"], x)) + "</div>")
+    st.markdown("**Playofflar** · solda Batı, sağda Doğu")
+    order = ["1. tur", "Yarı final", "Konferans finali"]
+    html('<div class="bracket">' + "".join(column("Batı", r, r) for r in order) + column("Final", "Final", "NBA finali")
+         + "".join(column("Doğu", r, r) for r in order[::-1]) + "</div>")
+
+
+@st.fragment
+def tab_season():
+    st.subheader("2026-27 sezon tahmini")
+    mode = st.segmented_control("Mod", ["Tahmin (10.000 sezon)", "Tek sezon oynat"], default="Tahmin (10.000 sezon)", key="f_mode", label_visibility="collapsed")
+    forecast = mode != "Tek sezon oynat"
+    if forecast:
+        t, b = core.table("season_table"), core.table("season_bracket")
+    else:
+        if "f_seed" not in st.session_state:
+            st.session_state.f_seed = 1
+        if st.button("🎲 Yeni sezon oynat", type="primary", key="f_play"):
+            st.session_state.f_seed = int(np.random.default_rng().integers(2, 2**31))
+        with st.spinner("Kalan maçlar oynanıyor…"):
+            t, b = core.play_one_season(st.session_state.f_seed)
+    f = b[b["round"] == "Final"].iloc[0]
+    champ, loser = (f.high, f.low) if f.high_won else (f.low, f.high)
+    score = f"{max(f.high_wins, f.low_wins):.0f}–{min(f.high_wins, f.low_wins):.0f}"
+    if forecast:
+        odds = t.sort_values("champion", ascending=False)
+        c = odds.set_index("teamId").loc[champ]
+        c1, c2 = st.columns([1, 1.3], gap="large")
+        with c1:
+            html(f'<div class="panel" style="text-align:center"><div class="muted">Tahmini şampiyon</div><div style="font-size:1.8rem;font-weight:700">🏆 {core.team_name(champ)}</div>'
+                 f'<div class="muted">Finalde {core.team_name(loser)} karşısında {score}</div><div style="font-size:1.3rem;font-weight:600;margin-top:10px">{pct(c["champion"], 0)}</div>'
+                 f'<div class="muted">10.000 simülasyondaki şampiyonluk oranı</div></div>')
+            top = odds.iloc[0]
+            if top["teamId"] != champ:
+                st.info(f"En çok şampiyon olan takım {core.team_name(top['teamId'])} ({pct(top['champion'], 0)}). Aşağıdaki eşleşme ağacında ise tur tur favoriler ilerliyor.")
+            st.caption(f"Şampiyon başka bir takım olur mu? Modele göre {pct(1 - c['champion'], 0)} ihtimalle evet.")
+        with c2:
+            st.markdown("**Şampiyonluk olasılığı (ilk 8)**")
+            q = odds.head(8).iloc[::-1]
+            fig = go.Figure(go.Bar(x=100 * q["champion"], y=[core.team_name(x) for x in q["teamId"]], orientation="h", width=.6, marker=dict(color=BLUE, cornerradius=4),
+                                   text=[pct(x) for x in q["champion"]], textposition="outside", cliponaxis=False, customdata=100 * q["final"],
+                                   hovertemplate="%{y}<br>Şampiyonluk %%{x:.1f}<br>Finale çıkma %%{customdata:.1f}<extra></extra>"))
+            plot(style(fig, 290, xaxis=dict(visible=False, range=[0, 115 * q["champion"].max()])), "f_odds")
+    else:
+        html(f'<div class="panel" style="text-align:center"><div class="muted">Bu sezonun şampiyonu</div><div style="font-size:1.8rem;font-weight:700">🏆 {core.team_name(champ)}</div>'
+             f'<div class="muted">Finalde {core.team_name(loser)} karşısında {score}</div></div>')
+        st.caption("Bu, olabilecek sezonlardan yalnızca biri. Her basışta maçlar Mod A olasılıklarıyla yeniden oynanır.")
+
+    st.markdown("### Normal sezon sonu puan durumu")
+    for conf, col in zip(["Batı", "Doğu"], st.columns(2, gap="large")):
+        with col:
+            st.markdown(f"**{conf} Konferansı**")
+            html(standings(t[t["conf"] == conf].sort_values("seed"), forecast))
+    html('<div class="muted">' + " &nbsp; ".join(f'<span class="zone" style="background:{c}"></span>{n}' for n, c in ZONES.items()) + "</div>")
+    if forecast:
+        st.caption("Sezon sonu: 10.000 sezonun ortalaması. Aralık: galibiyet sayısı sezonların %80'inde bu iki değer arasında. "
+                   "Playoff: play-in'den geçenler dahil.")
+    st.markdown("### Play-in ve playofflar")
+    bracket(b, forecast)
+    if forecast:
+        st.caption("Sıralama ortalama galibiyete göre. Her eşleşmede olasılığı yüksek takım ilerler; yüzde, o eşleşmeyi kazanma olasılığı. "
+                   "Skor, kazandığı serilerin ortalama sonucu.")
+        bt = core.season_backtest()
+        st.markdown(f"**Ne kadar güvenilir?** Aynı yöntemi 2023-24, 2024-25 ve 2025-26 sezonlarının 13 Aralık gününde çalıştırdık. Takım başına ortalama hata "
+                    f"{num(np.mean([x['wins_mae'] for x in bt]))} galibiyet; 48 playoff takımının {sum(x['playoff_teams_correct'] for x in bt)}'i doğru. "
+                    f"Gerçek şampiyon, modelin sıralamasında sırasıyla {', '.join(str(x['champion_rank']) + '.' for x in bt)} çıktı.")
+        st.caption("Sakatlıklar ve takaslar hesaba katılmaz. Eşitlikte ikili averaj ve konferans derecesi kullanılır.")
+    else:
+        st.caption("Skor sütunu serideki galibiyet sayısıdır; play-in tek maçtır.")
+
+
 # ------------------------------------------------------------------ page
 if not (core.READY / "schedule.parquet").exists():
     st.error("Uygulama verisi yok. Önce şunu çalıştır: python src/build_app_data.py")
     st.stop()
 st.title("🏀 NBA Analiz ve Tahmin")
 st.caption(f"Veriler {day(core.table('team_box')['gameDate'].max(), True)} tarihine kadar. Tahminler o günkü forma dayanır.")
-for tab, draw in zip(st.tabs(["Maç Tahmini", "Oyuncu Tahmini", "Takım Analizi", "Benzer Oyuncular", "Maç Merkezi"]),
-                     [tab_winner, tab_player, tab_teams, tab_archetypes, tab_games]):
+for tab, draw in zip(st.tabs(["Maç Tahmini", "Oyuncu Tahmini", "Takım Analizi", "Benzer Oyuncular", "Maç Merkezi", "Sezon Tahmini"]),
+                     [tab_winner, tab_player, tab_teams, tab_archetypes, tab_games, tab_season]):
     with tab:
         draw()

@@ -1,6 +1,7 @@
 """Builds the small tables the Streamlit app reads (data/app_ready/).
 
 Run again whenever the data or a model changes:   python src/build_app_data.py
+Only the season simulation (about a minute):      python src/build_app_data.py season
 """
 import json
 import pickle
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 import mod_a_features as maf
 import mod_b_features as mbf
+import season_sim as ss
 
 DATA, OUT = ROOT / "data", ROOT / "data" / "app_ready"
 BUBBLE = (pd.Timestamp("2020-07-30"), pd.Timestamp("2020-10-11"))
@@ -116,6 +118,25 @@ def player_space():
     return a
 
 
+def season_forecast(n=10_000):
+    """Rest of the season, play-in and playoffs, n times with Mod A."""
+    tb, sch = pd.read_parquet(OUT / "team_box.parquet"), pd.read_parquet(OUT / "schedule.parquet")
+    bundle = pickle.load(open(ROOT / "models" / "mod_a_winner.pkl", "rb"))
+    tg = maf.load_team_games(DATA / "Games_join_TeamStatistics.parquet")
+    played, schedule = ss.season_games(tb, sch)
+    wins, seed, stage, _, before = ss.rest_of_season(ss.Season(tg, bundle, n, 42), played, schedule)
+    now = ss.head_to_head(played)
+    t = pd.DataFrame({"teamId": ss.TEAMS, "conf": ["Doğu"] * 15 + ["Batı"] * 15,
+                      "wins_now": now.sum(1).astype(int), "losses_now": now.sum(0).astype(int), "wins": wins.mean(0),
+                      "wins_lo": np.percentile(wins, 10, axis=0), "wins_hi": np.percentile(wins, 90, axis=0),
+                      "top6": (seed <= 6).mean(0), "playin": ((seed >= 7) & (seed <= 10)).mean(0)})
+    for k, name in enumerate(["playoff", "semis", "conf_final", "final", "champion"], start=2):
+        t[name] = (stage >= k).mean(0)
+    t["seed"], log = ss.likely_bracket(before, wins.mean(0), schedule[-1][0])
+    save(t.sort_values(["conf", "seed"]), "season_table")
+    save(ss.bracket_table(log, t["seed"].to_numpy()), "season_bracket")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     print("Building", OUT)
@@ -182,7 +203,8 @@ def main():
     s["date"] = pd.to_datetime(s["gameDateTimeEst"])
     save(s.loc[s["date"] > tb["gameDate"].max(), ["gameId", "date", "homeTeamId", "awayTeamId"]]
           .sort_values("date"), "schedule")
+    season_forecast()
 
 
 if __name__ == "__main__":
-    main()
+    season_forecast() if "season" in sys.argv[1:] else main()
