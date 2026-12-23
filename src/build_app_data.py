@@ -111,8 +111,8 @@ def clusters(joined):
 def player_space():
     k = ["personId", "season"]
     a = pd.read_parquet(DATA / "player_season_archetypes.parquet")
-    a = a.merge(pd.read_parquet(DATA / "player_season_pca.parquet"), on=k, validate="one_to_one")
-    a = a.merge(pd.read_parquet(DATA / "player_season_ae_bottleneck.parquet"), on=k, validate="one_to_one")
+    a = a.merge(pd.read_parquet(DATA / "player_season_pca_totals.parquet"), on=k, validate="one_to_one")
+    a = a.merge(pd.read_parquet(DATA / "player_season_ae_totals.parquet"), on=k, validate="one_to_one")
     for c in ["PTS_36", "REB_36", "AST_36", "STL_36", "BLK_36", "3PAr", "TS_pct"]:
         a[f"{c}_pct"] = (a[c].rank(pct=True) * 100).round(1)
     return a
