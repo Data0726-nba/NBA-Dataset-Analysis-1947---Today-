@@ -16,7 +16,7 @@ import app_core as core
 st.set_page_config(
     page_title="NBA Analytics",
     page_icon="🏀",
-    layout="wide",
+    layout="centered",
     initial_sidebar_state="expanded",
 )
 
