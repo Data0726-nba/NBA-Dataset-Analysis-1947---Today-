@@ -369,8 +369,8 @@ def plot(fig, key):
     st.plotly_chart(fig, key=key, use_container_width=True, config={"displayModeBar": False})
 
 
-def insight(number, meaning, advice):
-    st.markdown(f"**Sayı:** {number}  \n**İçgörü:** {meaning}  \n**Öneri:** {advice}")
+def insight(number, meaning=None, advice=None):
+    st.markdown(f"**Sayı:** {number}")
 
 
 # ------------------------------------------------------------------ 1. match winner
@@ -1075,7 +1075,7 @@ div[data-testid="stSidebarHeader"]::before {{
     content: "";
     display: inline-block;
     width: 244px;
-    height: 44px;
+    height: 94px;
     flex-shrink: 0;
     background-image: url("{escape(logo_src)}");
     background-size: contain;
