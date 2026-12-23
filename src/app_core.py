@@ -271,10 +271,16 @@ def player_space():
 
 
 def similar(pid, season, space, same_season, n=5):
-    """n closest other players (each player once, with the closest season)."""
+    """n closest other players (each player once, with the closest season).
+
+    The space holds per-36 rates only, so minutes per game is added as one more axis (the role):
+    otherwise a bench player's numbers, scaled up to 36 minutes, put him next to the stars.
+    It is scaled to the space's typical axis spread, so it weighs like one more component.
+    """
     d = player_space()
     me = d[(d["personId"] == pid) & (d["season"] == season)].iloc[0]
     pool = d[(d["personId"] != pid) & ((d["season"] == season) | (not same_season))]
     cols = SPACES[space]
-    dist = np.sqrt(((pool[cols] - me[cols].astype(float)) ** 2).sum(axis=1))
+    role = (pool["mpg"] - me["mpg"]) / d["mpg"].std() * d[cols].std().mean()
+    dist = np.sqrt(((pool[cols] - me[cols].astype(float)) ** 2).sum(axis=1) + role ** 2)
     return me, pool.assign(mesafe=dist).sort_values("mesafe").drop_duplicates("personId").head(n)
