@@ -632,8 +632,8 @@ gameId,gameDateTimeEst,gameDay,homeTeamId,awayTeamId,homeTeamName,homeTeamCity,a
 22600578,2027-01-13 19:00:00,Wed,1610612737,1610612739,Hawks,Atlanta,Cavaliers,Cleveland,State Farm Arena,Atlanta,GA,"","","","",13
 22600579,2027-01-13 19:00:00,Wed,1610612738,1610612752,Celtics,Boston,Knicks,New York,TD Garden,Boston,MA,"","","","",13
 22600580,2027-01-13 19:00:00,Wed,1610612754,1610612749,Pacers,Indiana,Bucks,Milwaukee,Gainbridge Fieldhouse,Indianapolis,IN,"","","","",13
-22600577,2027-01-12 23:00:00,Tue,1610612744,1610612758,Warriors,Golden State,Kings,Sacramento,Chase Center,San Francisco,CA,"","","","",13
-22600576,2027-01-12 22:00:00,Tue,1610612757,1610612753,Trail Blazers,Portland,Magic,Orlando,Moda Center,Portland,OR,"","","","",13
+22600576,2027-01-12 23:00:00,Tue,1610612757,1610612753,Trail Blazers,Portland,Magic,Orlando,Moda Center,Portland,OR,"","","","",13
+22600577,2027-01-12 22:00:00,Tue,1610612744,1610612758,Warriors,Golden State,Kings,Sacramento,Chase Center,San Francisco,CA,"","","","",13
 22600575,2027-01-12 21:00:00,Tue,1610612762,1610612741,Jazz,Utah,Bulls,Chicago,Delta Center,Salt Lake City,UT,"","","","",13
 22600572,2027-01-12 20:00:00,Tue,1610612755,1610612764,76ers,Philadelphia,Wizards,Washington,Xfinity Mobile Arena,Philadelphia,PA,"","","","",13
 22600573,2027-01-12 20:00:00,Tue,1610612763,1610612742,Grizzlies,Memphis,Mavericks,Dallas,FedExForum,Memphis,TN,"","","","",13
