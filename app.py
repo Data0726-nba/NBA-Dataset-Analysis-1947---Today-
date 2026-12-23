@@ -48,7 +48,6 @@ html, body, [class*="css"] {
     max-width: 1260px;
 }
 
-/* Sol Menü Kapsayıcı (Şeffaf dış zemin, içte özel cam menü kutusu) */
 section[data-testid="stSidebar"] {
     background: transparent !important;
     border-right: none !important;
@@ -57,7 +56,6 @@ section[data-testid="stSidebar"] > div {
     padding: 1rem 0.75rem 1rem 1rem;
 }
 
-/* Sidebar Marka Başlığı */
 .brand-wrap {
     display: flex;
     align-items: center;
@@ -304,6 +302,23 @@ header[data-testid="stHeader"] {
     border-left: 3px solid #3B82F6;
     color: #E2E8F0;
     font-size: 0.88rem;
+}
+
+@media (max-width: 768px) {
+    /* Ana menü arka planı (istediğin rengi burada değiştir) */
+    section[data-testid="stSidebar"] {
+        background: #0B1120 !important;
+        background-color: #0B1120 !important;
+    }
+
+    /* İç katmanlar rengi ezmesin veya iz yapmasın diye şeffaf bırak */
+    section[data-testid="stSidebar"] > div,
+    section[data-testid="stSidebar"] [data-testid="stSidebarContent"],
+    section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"],
+    section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {
+        background: transparent !important;
+        background-color: transparent !important;
+    }
 }
 </style>""", unsafe_allow_html=True)
 
