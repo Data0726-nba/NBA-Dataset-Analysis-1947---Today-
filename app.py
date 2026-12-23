@@ -430,6 +430,7 @@ def tab_winner():
 
 
 # ------------------------------------------------------------------ 2. player
+DEFAULT_PLAYER = 1630578  # Alperen Sengun
 STATS = {"Sayı": ("points", "pts"), "Ribaund": ("reboundsTotal", "reb"), "Asist": ("assists", "ast")}
 
 
@@ -439,7 +440,9 @@ def tab_player():
     ps = core.table("player_state_b").sort_values("pts_season", ascending=False).set_index("personId")
     names = ps["name"] + " · " + ps["playerteamId"].map(core.code)
     c1, c2, c3 = st.columns([2, 2, 1])
-    pid = c1.selectbox("Oyuncu", list(ps.index), format_func=names.get, key="b_player")
+    ids = list(ps.index)
+    pid = c1.selectbox("Oyuncu", ids, index=ids.index(DEFAULT_PLAYER) if DEFAULT_PLAYER in ids else 0,
+                       format_func=names.get, key="b_player")
     me = ps.loc[pid]
     team = int(me["playerteamId"])
     nxt = core.next_game(team)
@@ -498,8 +501,8 @@ def tab_player():
 
 
 # ------------------------------------------------------------------ 3. teams
-ERAS = {"Tüm dönemler": (1946, 2026), "Üçlük öncesi (1946–79)": (1946, 1978), "1980'ler–90'lar": (1979, 1998),
-        "2000'ler": (1999, 2013), "Üçlük devrimi (2014+)": (2014, 2026)}
+FIRST_SEASON = 2000  # 2000-01
+ERAS = {"Tüm dönemler": (FIRST_SEASON, 2026), "2000'ler": (FIRST_SEASON, 2013), "Üçlük devrimi (2014+)": (2014, 2026)}
 METRICS = {"Sayı ortalaması": ("pts", 1, ""), "Üçlük oranı (3PA / FGA)": ("three_rate", 100, "%"),
            "Tempo (pozisyon)": ("pace", 1, ""), "Ev sahibi galibiyeti": ("home_win", 100, "%")}
 STYLE_COLORS = {"Tempo & Üçlük": BLUE, "Pota Altı": ORANGE, "Savunma Odaklı": AQUA}
@@ -509,6 +512,7 @@ STYLE_COLORS = {"Tempo & Üçlük": BLUE, "Pota Altı": ORANGE, "Savunma Odaklı
 def tab_teams():
     st.subheader("Takım performansı ve dönemler")
     e = core.table("eras").set_index("season_start")
+    e = e[e.index >= FIRST_SEASON]
     c1, c2 = st.columns([1, 2])
     era = c1.selectbox("Dönem", list(ERAS), key="c_era")
     lo, hi = c2.select_slider("Sezon aralığı", list(e.index), value=(max(ERAS[era][0], e.index.min()), min(ERAS[era][1], e.index.max())),
@@ -620,7 +624,8 @@ def tab_archetypes():
     latest = d.sort_values(["season", "PTS_36"], ascending=False).drop_duplicates("personId").set_index("personId")
     c1, c2, c3, c4 = st.columns([2, 1, 1.4, 1.4])
     ids = list(latest.index)
-    pid = c1.selectbox("Oyuncu", ids, format_func=latest["name"].get, key="d_player")
+    pid = c1.selectbox("Oyuncu", ids, index=ids.index(DEFAULT_PLAYER) if DEFAULT_PLAYER in ids else 0,
+                       format_func=latest["name"].get, key="d_player")
     mine = d[d["personId"] == pid].sort_values("season", ascending=False)
     season = c2.selectbox("Sezon", list(mine["season"]), key=f"d_season_{pid}")
     space = c3.segmented_control("Benzerlik uzayı", list(core.SPACES), default="PCA", key="d_space") or "PCA"

@@ -251,7 +251,7 @@ def season_backtest():
 
 # ------------------------------------------------------------------ Mod D
 SPACES = {"PCA": ["PC1", "PC2", "PC3", "PC4", "PC5"], "Autoencoder": ["AE_1", "AE_2", "AE_3"]}
-ARCHETYPES = {"Oyun kurucu (3)": "Skorer oyun kurucu", "Oyun kurucu (4)": "Top çalan oyun kurucu"}
+ARCHETYPES = {"Oyun kurucu (0)": "Skorer oyun kurucu", "Oyun kurucu (3)": "Top çalan oyun kurucu"}
 
 
 @st.cache_data(show_spinner=False)
