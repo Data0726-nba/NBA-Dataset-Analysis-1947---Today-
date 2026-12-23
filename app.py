@@ -1,4 +1,5 @@
 """NBA analytics demo.   Run:  streamlit run app.py"""
+import base64
 import sys
 from html import escape
 from pathlib import Path
@@ -11,38 +12,249 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 import app_core as core
 
-st.set_page_config(page_title="NBA Analiz", page_icon="🏀", layout="wide")
+st.set_page_config(
+    page_title="NBA Analytics",
+    page_icon="🏀",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-RED, WHITE, MUTED, GRID = "#c80037", "#eeeeee", "#9fb0b9", "#17343f"
-BLUE, ORANGE, AQUA = "#338ced", "#e76624", "#00a888"
+# ------------------------------------------------------------------ Palette
+RED, WHITE, MUTED, GRID = "#C9082A", "#E2E8F0", "#94A3B8", "#1E293B"
+BLUE, ORANGE, AQUA = "#3B82F6", "#EA580C", "#00A888"
 MONTHS = ["", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
 
+# ------------------------------------------------------------------ Custom CSS
 st.markdown("""<style>
-.block-container{padding-top:2.6rem;max-width:1180px}
-.stat{margin:0 0 13px}.stat .top{display:flex;justify-content:space-between;font-weight:600;font-size:.92rem;margin-bottom:5px}
-.stat .top span:nth-child(2){font-weight:600;text-align:center}
-.stat .bars{display:flex;gap:2px}.stat .half{flex:1;height:8px;background:#0a212b;display:flex;border-radius:2px;overflow:hidden}
-.stat .half:first-child{justify-content:flex-end}
-.panel{background:#07202b;border-radius:10px;padding:16px 18px;margin-bottom:14px}
-.score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;text-align:center}
-.score .t{font-size:1.1rem;font-weight:600}.score .s{font-size:2.5rem;font-weight:700;white-space:nowrap}
-.muted{color:#9fb0b9;font-size:.86rem}
-.prob{display:flex;gap:2px;height:16px;border-radius:4px;overflow:hidden;margin:10px 0}
-.form{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:.9rem}
-.chip{width:22px;height:22px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:.78rem;flex:none}
-.st{width:100%;border-collapse:collapse;font-size:.88rem;border:0!important}.st th{color:#9fb0b9;font-weight:500}
-.st td,.st th{padding:6px 7px;text-align:right;border:0!important;border-bottom:1px solid #17343f!important;white-space:nowrap}
-.st td:nth-child(2),.st th:nth-child(2){text-align:left;width:99%;white-space:normal}.st tr.cut td{border-bottom:2px solid #6d828c!important}
-.zone{display:inline-block;width:4px;height:15px;border-radius:2px;margin-right:7px;vertical-align:-2px}
-.bracket{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px}.bracket .col{flex:1 0 128px;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
-.bracket .games{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
-.bracket .h{color:#9fb0b9;font-size:.8rem;text-align:center}
-.m{background:#07202b;border-radius:8px;padding:7px 9px;font-size:.86rem}.m .r{display:flex;gap:7px;padding:2px 0;color:#9fb0b9}.m .r.w{color:#fff;font-weight:700}
-.m .r .sd{width:16px;text-align:right;font-weight:400;color:#9fb0b9}.m .r .sc{margin-left:auto}.m .p{font-size:.76rem;color:#9fb0b9;padding-top:3px;border-top:1px solid #17343f;margin-top:3px}
-.m.final{outline:2px solid #c80037}
-.q{width:100%;border-collapse:collapse;font-size:.9rem}.q th{color:#9fb0b9;font-weight:500}
-.q td,.q th{padding:5px 8px;text-align:center;border-bottom:1px solid #17343f}.q td:first-child,.q th:first-child{text-align:left}
-@media(max-width:640px){.score{gap:8px}.score .t{font-size:.9rem;min-width:0}.score .s{font-size:1.5rem}.panel{padding:12px}}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* Ana atmosferik mavi -> koyu lacivert -> kırmızı arka plan */
+.stApp {
+    background:
+        radial-gradient(circle at 0% 42%, rgba(23, 64, 139, 0.45) 0%, rgba(11, 17, 32, 0) 46%),
+        radial-gradient(circle at 100% 48%, rgba(140, 20, 42, 0.42) 0%, rgba(11, 17, 32, 0) 44%),
+        #0B1120 !important;
+    color: #F8FAFC;
+}
+
+/* Üst boşluk ve içerik genişliği */
+.block-container {
+    padding-top: 1.6rem !important;
+    max-width: 1260px;
+}
+
+/* Sol Menü Kapsayıcı (Şeffaf dış zemin, içte özel cam menü kutusu) */
+section[data-testid="stSidebar"] {
+    background: transparent !important;
+    border-right: none !important;
+}
+section[data-testid="stSidebar"] > div {
+    padding: 1rem 0.75rem 1rem 1rem;
+}
+
+/* Sidebar Marka Başlığı */
+.brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px 14px 6px;
+    margin-bottom: 6px;
+}
+.brand-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.18rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #FFFFFF;
+    line-height: 1.1;
+}
+.brand-sub {
+    font-size: 0.65rem;
+    color: #94A3B8;
+    letter-spacing: 0.06em;
+    margin-top: 3px;
+}
+
+/* Hareketli basketbol topu */
+.bball-wrap {
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    height: 36px;
+    width: 28px;
+}
+.bball {
+    font-size: 22px;
+    line-height: 1;
+    display: inline-block;
+    animation: bounce-spin 1.1s infinite ease-in-out;
+    transform-origin: center bottom;
+    filter: drop-shadow(0 0 6px rgba(234, 88, 12, 0.55));
+}
+@keyframes bounce-spin {
+    0%, 100% {
+        transform: translateY(0px) rotate(0deg) scaleY(0.92);
+    }
+    50% {
+        transform: translateY(-14px) rotate(180deg) scaleY(1);
+    }
+}
+
+/* Sidebar Cam Menü Kartı (st.button tabanlı) */
+section[data-testid="stSidebar"] div[data-testid="stVerticalBlockBorderWrapper"] {
+    background: linear-gradient(180deg, rgba(16, 26, 48, 0.78) 0%, rgba(10, 16, 30, 0.88) 100%) !important;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(148, 163, 184, 0.16) !important;
+    border-radius: 22px !important;
+    padding: 18px 12px !important;
+}
+section[data-testid="stSidebar"] button[kind="secondary"] {
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    color: #E2E8F0 !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    border-radius: 14px !important;
+    padding: 12px 16px !important;
+    font-size: 0.94rem !important;
+    font-weight: 500 !important;
+    transition: background 0.16s ease, border-color 0.16s ease;
+}
+section[data-testid="stSidebar"] button[kind="secondary"]:hover {
+    background: rgba(255, 255, 255, 0.04) !important;
+}
+section[data-testid="stSidebar"] button[kind="primary"] {
+    position: relative !important;
+    background: radial-gradient(circle at 18% 50%, rgba(201, 8, 42, 0.30) 0%, rgba(28, 18, 34, 0.72) 72%) !important;
+    border: 1px solid rgba(201, 8, 42, 0.36) !important;
+    color: #FFFFFF !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    border-radius: 14px !important;
+    padding: 12px 16px !important;
+    font-size: 0.94rem !important;
+    font-weight: 600 !important;
+    box-shadow: inset 4px 0 0 #C9082A !important;
+}
+
+/* Cam Efektli Kartlar (Panels) */
+.panel {
+    background: rgba(17, 28, 51, 0.72);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+}
+
+/* VS / Olasılık Ana Kartı */
+.panel-hero {
+    background: linear-gradient(304deg, rgb(14, 27, 54) 0%, rgb(14, 27, 55) 50%, #f83a4b 100%);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 16px;
+    padding: 24px 28px;
+    margin: 10px 0 20px 0;
+}
+
+.score {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 18px;
+    text-align: center;
+}
+.score .t { font-size: 1.2rem; font-weight: 700; color: #c4c4c4; }
+.score .vs { font-size: 1rem; font-weight: 800; color: #CBD5E1; letter-spacing: 0.12em; margin-bottom: 4px; }
+.score .s { font-size: 2.3rem; font-weight: 800; white-space: nowrap; color: #FFFFFF; letter-spacing: 0.02em; }
+.muted { color: #c4c4c4; font-size: 0.84rem; opacity: 0.85; }
+
+.prob {
+    display: flex;
+    gap: 3px;
+    height: 12px;
+    border-radius: 99px;
+    overflow: hidden;
+    margin: 14px 0 8px;
+    background: rgba(11, 17, 32, 0.6);
+}
+
+/* Karşılaştırma Barları */
+.stat { margin: 0 0 14px; }
+.stat .top {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 600;
+    font-size: 0.88rem;
+    margin-bottom: 6px;
+    color: #F8FAFC;
+}
+.stat .top span:nth-child(2) { font-weight: 500; color: #CBD5E1; text-align: center; }
+.stat .bars { display: flex; gap: 3px; }
+.stat .half {
+    flex: 1;
+    height: 8px;
+    background: rgba(11, 17, 32, 0.65);
+    display: flex;
+    border-radius: 3px;
+    overflow: hidden;
+}
+.stat .half:first-child { justify-content: flex-end; }
+
+/* Son 5 Maç Satırları */
+.form { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 0.88rem; color: #E2E8F0; }
+.chip {
+    width: 22px; height: 22px; border-radius: 5px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 0.76rem; flex: none; color: #fff;
+}
+
+/* Puan Durumu & Playoff Bracket */
+.st { width: 100%; border-collapse: collapse; font-size: 0.86rem; border: 0 !important; }
+.st th { color: #94A3B8; font-weight: 500; }
+.st td, .st th { padding: 6px 7px; text-align: right; border: 0 !important; border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important; white-space: nowrap; }
+.st td:nth-child(2), .st th:nth-child(2) { text-align: left; width: 99%; white-space: normal; }
+.st tr.cut td { border-bottom: 2px solid #475569 !important; }
+.zone { display: inline-block; width: 4px; height: 15px; border-radius: 2px; margin-right: 7px; vertical-align: -2px; }
+
+.bracket { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; }
+.bracket .col { flex: 1 0 128px; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; }
+.bracket .games { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; }
+.bracket .h { color: #94A3B8; font-size: 0.8rem; text-align: center; }
+.m { background: rgba(17, 28, 51, 0.78); border: 1px solid rgba(148, 163, 184, 0.12); border-radius: 8px; padding: 7px 9px; font-size: 0.84rem; }
+.m .r { display: flex; gap: 7px; padding: 2px 0; color: #94A3B8; }
+.m .r.w { color: #fff; font-weight: 700; }
+.m .r .sd { width: 16px; text-align: right; font-weight: 400; color: #64748B; }
+.m .r .sc { margin-left: auto; }
+.m .p { font-size: 0.76rem; color: #94A3B8; padding-top: 3px; border-top: 1px solid rgba(148, 163, 184, 0.12); margin-top: 3px; }
+.m.final { outline: 2px solid #C9082A; }
+
+.q { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.q th { color: #94A3B8; font-weight: 500; }
+.q td, .q th { padding: 5px 8px; text-align: center; border-bottom: 1px solid rgba(148, 163, 184, 0.12); }
+.q td:first-child, .q th:first-child { text-align: left; }
+
+@media(max-width:640px) {
+    .score { gap: 8px; }
+    .score .t { font-size: 0.95rem; min-width: 0; }
+    .score .s { font-size: 1.5rem; }
+    .panel, .panel-hero { padding: 14px; }
+}
+header[data-testid="stHeader"] {
+    background: transparent !important;
+}
+.st-emotion-cache-8u0544 {
+    background-color: rgb(14, 27, 55) !important;
+    background: rgb(14, 27, 55) !important;
+}
 </style>""", unsafe_allow_html=True)
 
 
@@ -76,25 +288,35 @@ def stat_bars(rows):
         total = l + r
         lw, rw = (100 * l / total, 100 * r / total) if total else (0, 0)
         lead = 0 if l == r else (1 if (l > r) != low else -1)
-        lc, rc = (RED if lead == 1 else WHITE), (RED if lead == -1 else WHITE)
-        out.append(f'<div class="stat"><div class="top"><span>{lt}</span><span>{escape(name)}</span><span>{rt}</span></div>'
-                   f'<div class="bars"><div class="half"><div style="width:{lw:.1f}%;background:{lc}"></div></div>'
-                   f'<div class="half"><div style="width:{rw:.1f}%;background:{rc}"></div></div></div></div>')
+        lc, rc = (ORANGE if lead == 1 else WHITE), (ORANGE if lead == -1 else WHITE)
+        out.append(
+            f'<div class="stat"><div class="top"><span>{lt}</span><span>{escape(name)}</span><span>{rt}</span></div>'
+            f'<div class="bars"><div class="half"><div style="width:{lw:.1f}%;background:{lc}"></div></div>'
+            f'<div class="half"><div style="width:{rw:.1f}%;background:{rc}"></div></div></div></div>'
+        )
     html('<div class="panel">' + "".join(out) + "</div>")
 
 
 def style(fig, height=320, legend=False, **layout):
-    fig.update_layout(height=height, margin=dict(l=8, r=8, t=30 if legend else 12, b=8), showlegend=legend,
-                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(color="#dfe7ea", size=13),
-                      legend=dict(orientation="h", y=1.12, x=0), hoverlabel=dict(bgcolor="#0b2530", font_color="#fff"),
-                      separators=",.", **layout)
+    fig.update_layout(
+        height=height,
+        margin=dict(l=8, r=8, t=30 if legend else 12, b=8),
+        showlegend=legend,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color="#E2E8F0", size=13, family="Inter, sans-serif"),
+        legend=dict(orientation="h", y=1.12, x=0),
+        hoverlabel=dict(bgcolor="#0F172A", font_color="#fff"),
+        separators=",.",
+        **layout,
+    )
     fig.update_xaxes(gridcolor=GRID, zeroline=False, automargin=True)
     fig.update_yaxes(gridcolor=GRID, zeroline=False, automargin=True)
     return fig
 
 
 def plot(fig, key):
-    st.plotly_chart(fig, key=key, width="stretch", config={"displayModeBar": False})
+    st.plotly_chart(fig, key=key, use_container_width=True, config={"displayModeBar": False})
 
 
 def insight(number, meaning, advice):
@@ -102,112 +324,106 @@ def insight(number, meaning, advice):
 
 
 # ------------------------------------------------------------------ 1. match winner
-OLD_NAMES = {1610612760: "eski Seattle", 1610612751: "eski New Jersey", 1610612763: "eski Vancouver", 1610612766: "eski Bobcats"}
-NOW = int(core.table("team_state_a")["last_game"].max().year - (core.table("team_state_a")["last_game"].max().month < 8))
-
-
-def pick_team(col, title, key, default):
-    """Team and season selectors; returns (teamId, season_start)."""
-    c1, c2 = col.columns([1.9, 1])
-    team = c1.selectbox(title, core.TEAM_IDS, index=core.TEAM_IDS.index(default), key=key,
-                        format_func=lambda t: core.team_name(t) + (f" ({OLD_NAMES[t]})" if t in OLD_NAMES else ""))
-    return team, c2.selectbox("Sezon", core.seasons_of(team), format_func=label, key=f"{key}_season_{team}")
-
-
-def season_story(t):
-    s = f"Normal sezon {t['reg_w']:.0f}-{t['reg_l']:.0f}"
-    if t["po_w"] + t["po_l"] > 0:
-        s += f" · Playoff {t['po_w']:.0f}-{t['po_l']:.0f}"
-    return s + {"champion": " · 🏆 Şampiyon", "finalist": " · Finalist"}.get(t["final"], "")
-
-
 @st.fragment
 def tab_winner():
-    st.subheader("Maç kazananı simülatörü")
     sched = core.table("schedule")
-    mode = st.segmented_control("Maç seçimi", ["Fikstürden", "Serbest eşleşme"], default="Fikstürden", key="a_mode")
-    hs = as_ = NOW
+    top_l, top_r = st.columns([1, 1.3], gap="large")
+    with top_l:
+        mode = st.segmented_control(
+            "Maç seçimi",
+            ["Fikstürden", "Serbest eşleşme"],
+            default="Fikstürden",
+            key="a_mode",
+        )
     if mode != "Serbest eşleşme" and len(sched):
         s = sched.head(120).reset_index(drop=True)
-        i = st.selectbox("Maç (ev sahibi – deplasman)", s.index, key="a_game", format_func=lambda i:
-                         f"{day(s.date[i])} · {core.team_name(s.homeTeamId[i])} – {core.team_name(s.awayTeamId[i])}")
+        with top_r:
+            i = st.selectbox(
+                "Maç (ev sahibi – deplasman)",
+                s.index,
+                key="a_game",
+                format_func=lambda i: f"{day(s.date[i])} · {core.team_name(s.homeTeamId[i])} – {core.team_name(s.awayTeamId[i])}",
+            )
         home, away, date = int(s.homeTeamId[i]), int(s.awayTeamId[i]), s.date[i].normalize()
     else:
-        c1, c2 = st.columns(2, gap="large")
-        home, hs = pick_team(c1, "Ev sahibi", "a_home", 1610612747)
-        away, as_ = pick_team(c2, "Deplasman", "a_away", 1610612750)
-        if (home, hs) == (away, as_):
-            st.warning("Aynı takımın aynı sezonunu kendisiyle eşleştiremezsin. Farklı bir takım ya da sezon seç.")
+        c1, c2, c3 = st.columns([2, 2, 1])
+        home = c1.selectbox("Ev sahibi", core.TEAM_IDS, format_func=core.team_name, key="a_home",
+                            index=core.TEAM_IDS.index(1610612747))
+        away = c2.selectbox("Deplasman", core.TEAM_IDS, format_func=core.team_name, key="a_away",
+                            index=core.TEAM_IDS.index(1610612750))
+        first = core.table("team_state_a")["last_game"].max() + pd.Timedelta(days=1)
+        date = pd.Timestamp(c3.date_input("Tarih", first, min_value=first, format="DD.MM.YYYY", key="a_date"))
+        if home == away:
+            st.warning("İki farklı takım seç.")
             return
-        if hs == as_ == NOW:
-            first = core.table("team_state_a")["last_game"].max() + pd.Timedelta(days=1)
-            date = pd.Timestamp(st.columns([1, 3])[0].date_input("Tarih", first, min_value=first, format="DD.MM.YYYY", key="a_date"))
-    history = not hs == as_ == NOW            # at least one team from a past season
-    r = core.predict_seasons((home, hs), (away, as_)) if history else core.predict_game(home, away, date)
-    if history:
-        H, A = (f"{label(y)} {core.season_name(t, y)}" for t, y in [(home, hs), (away, as_)])
-        sub = [f"{side} · {season_story(r[k])}" for side, k in [("Ev sahibi", "home"), ("Deplasman", "away")]]
-    else:
-        H, A = core.team_name(home), core.team_name(away)
-        sub = ["Ev sahibi", "Deplasman"]
-    html(f'<div class="panel"><div class="score"><div class="t">{H}<div class="muted">{sub[0]}</div></div>'
-         f'<div class="s">{pct(r["p"], 0)} – {pct(1 - r["p"], 0)}</div><div class="t">{A}<div class="muted">{sub[1]}</div></div></div>'
-         f'<div class="prob"><div style="width:{100 * r["p"]:.1f}%;background:{BLUE}"></div>'
-         f'<div style="flex:1;background:{ORANGE}"></div></div>'
-         f'<div class="muted">Kazanma olasılığı · {"Farklı sezonlardan varsayımsal maç" if hs != as_ else label(hs) + " sezon performansına göre" if history else day(date, True)}'
-         f' · Yalnızca Elo\'ya göre ev sahibi {pct(r["elo"], 0)}</div></div>')
 
-    left, right = st.columns(2, gap="large")
+    r = core.predict_game(home, away, date)
+    H, A = core.team_name(home), core.team_name(away)
+    html(
+        f'<div class="panel-hero">'
+        f'<div class="score">'
+        f'  <div class="t">{H}<div class="muted">Ev sahibi</div></div>'
+        f'  <div><div class="vs">VS</div><div class="s">{pct(r["p"], 0)} – {pct(1 - r["p"], 0)}</div></div>'
+        f'  <div class="t">{A}<div class="muted">Deplasman</div></div>'
+        f'</div>'
+        f'<div class="prob">'
+        f'  <div style="width:{100 * r["p"]:.1f}%;background:rgb(222 218 218)"></div>'
+        f'  <div style="flex:1;background:rgb(198 32 32)"></div>'
+        f'</div>'
+        f'<div class="muted">Kazanma olasılığı · {day(date, True)} · Yalnızca Elo\'ya göre ev sahibi {pct(r["elo"], 0)}</div>'
+        f'</div>'
+    )
+
+    left, right = st.columns([1.2, 1], gap="large")
     with left:
         st.markdown("**Tahmini ne etkiledi? (SHAP)**")
         f = sorted(r["factors"].items(), key=lambda kv: abs(kv[1]))
         v = [100 * x for _, x in f]
-        fig = go.Figure(go.Bar(x=v, y=[k for k, _ in f], orientation="h", width=.55,
-                               marker=dict(color=[BLUE if x >= 0 else ORANGE for x in v], cornerradius=4),
-                               text=[num(x, 1, True) for x in v], textposition="outside", cliponaxis=False,
-                               hovertemplate="%{y}: %{x:+.1f} puan<extra></extra>"))
+        fig = go.Figure(go.Bar(
+            x=v,
+            y=[k for k, _ in f],
+            orientation="h",
+            width=.55,
+            marker=dict(color=[BLUE if x >= 0 else ORANGE for x in v], cornerradius=4),
+            text=[num(x, 1, True) for x in v],
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{y}: %{x:+.1f} puan<extra></extra>",
+        ))
         m = max(map(abs, v)) * 1.35 + .5
         fig.add_vline(x=0, line_color=MUTED, line_width=1)
         plot(style(fig, 290, xaxis=dict(range=[-m, m], title="Ev sahibinin olasılığına etkisi (yüzde puan)")), "a_shap")
-        st.caption(f"Başlangıç: eşit güçte ve eşit dinlenmiş iki takımda ev sahibi {pct(r['base'])} kazanır. "
-                   f"Etkiler eklenince {pct(r['p'])} olur. Mavi ev sahibinin, turuncu deplasmanın lehine.")
+        st.caption(
+            f"Başlangıç: eşit güçte ve eşit dinlenmiş iki takımda ev sahibi {pct(r['base'])} kazanır. "
+            f"Etkiler eklenince {pct(r['p'])} olur. Mavi ev sahibinin, turuncu deplasmanın lehine."
+        )
     with right:
-        st.markdown("**Sezonun son 5 maçı**" if history else "**Son 5 maç**")
-        for t, y, n in [(home, hs, H), (away, as_, A)]:
+        st.markdown("**Son 5 maç**")
+        for t in (home, away):
+            g = core.last_games(t)
             rows = "".join(
-                f'<div class="form"><span class="chip" style="background:{"#0f7a4c" if w.win else "#8a2336"}">{"G" if w.win else "M"}</span>'
-                f'<span>{int(w.teamScore)}–{int(w.opponentScore)}</span><span>{core.season_code(w.opponentTeamId, y)} {"(ev)" if w.home else "(dep)"}</span>'
-                f'<span class="muted" style="margin-left:auto">{day(w.gameDate, y != NOW)}</span></div>' for w in core.last_games(t, y).itertuples())
-            html(f'<div class="panel" style="padding:10px 16px"><b>{n}</b>{rows}</div>')
-        if history:
-            st.caption("Bu maçlar bilgi amaçlı. Tahmin, sezonun geneline dayanır.")
+                f'<div class="form"><span class="chip" style="background:{"#15803D" if w.win else "#9F1239"}">{"G" if w.win else "M"}</span>'
+                f'<span>{int(w.teamScore)}–{int(w.opponentScore)}</span><span>{core.code(w.opponentTeamId)} {"(ev)" if w.home else "(dep)"}</span>'
+                f'<span class="muted" style="margin-left:auto">{day(w.gameDate)}</span></div>'
+                for w in g.itertuples()
+            )
+            html(f'<div class="panel" style="padding:12px 16px"><b>{core.team_name(t)}</b>{rows}</div>')
+
     st.markdown(f"**Takım karşılaştırması** · {H} (sol), {A} (sağ)")
     h, a = r["home"], r["away"]
-    if history:
-        def index(name, c, lg, low):
-            l, q = 100 * h[c] / h[lg], 100 * a[c] / a[lg]
-            return name, l, q, num(l), num(q), low
-        stat_bars([("Elo", h["elo"], a["elo"], num(h["elo"], 0), num(a["elo"], 0), False),
-                   ("Galibiyet yüzdesi", h["win_pct"], a["win_pct"], pct(h["win_pct"]), pct(a["win_pct"]), False),
-                   index("Hücum verimliliği (lig ortalaması = 100)", "off_rtg", "lg_rtg", False),
-                   index("Savunma verimliliği (lig ortalaması = 100, düşük iyi)", "def_rtg", "lg_rtg", True),
-                   index("Attığı sayı (lig ortalaması = 100)", "pts", "lg_pts", False),
-                   index("Yediği sayı (lig ortalaması = 100, düşük iyi)", "opp", "lg_pts", True)])
-        st.caption(f"Kırmızı: o istatistikte önde olan takım. Ham sayı ortalamaları {num(h['pts'])} ve {num(a['pts'])}; lig ortalamaları o sezonlarda "
-                   f"{num(h['lg_pts'])} ve {num(a['lg_pts'])}. Her takım kendi sezonunun lig ortalamasına göre ölçülür. Bu, takımların kendi rakiplerine "
-                   "ne kadar üstün olduğunu karşılaştırır; dönemler arasında oyunun ne kadar geliştiğini ölçmez. Gerçekte oynanmadığı için sonucu doğrulanamaz.")
-        if 1999 in (hs, as_):
-            st.caption("1999-00 sezonunun ayrıntılı istatistikleri Ocak 2000'de başlıyor.")
-        return
-    stat_bars([("Elo", h["elo"], a["elo"], num(h["elo"], 0), num(a["elo"], 0), False),
-               ("Galibiyet yüzdesi", h["win_pct"], a["win_pct"], pct(h["win_pct"]), pct(a["win_pct"]), False),
-               ("Hücum verimliliği (100 pozisyonda sayı)", h["off_rtg"], a["off_rtg"], num(h["off_rtg"]), num(a["off_rtg"]), False),
-               ("Savunma verimliliği (100 pozisyonda yenen)", h["def_rtg"], a["def_rtg"], num(h["def_rtg"]), num(a["def_rtg"]), True),
-               ("Son 5 maç sayı ortalaması", h["avg_points_last5"], a["avg_points_last5"], num(h["avg_points_last5"]), num(a["avg_points_last5"]), False),
-               ("Son 5 maç yenen sayı", h["avg_points_allowed"], a["avg_points_allowed"], num(h["avg_points_allowed"]), num(a["avg_points_allowed"]), True)])
+    stat_bars([
+        ("Elo", h["elo"], a["elo"], num(h["elo"], 0), num(a["elo"], 0), False),
+        ("Galibiyet yüzdesi", h["win_pct"], a["win_pct"], pct(h["win_pct"]), pct(a["win_pct"]), False),
+        ("Hücum verimliliği (100 pozisyonda sayı)", h["off_rtg"], a["off_rtg"], num(h["off_rtg"]), num(a["off_rtg"]), False),
+        ("Savunma verimliliği (100 pozisyonda yenen)", h["def_rtg"], a["def_rtg"], num(h["def_rtg"]), num(a["def_rtg"]), True),
+        ("Son 5 maç sayı ortalaması", h["avg_points_last5"], a["avg_points_last5"], num(h["avg_points_last5"]), num(a["avg_points_last5"]), False),
+        ("Son 5 maç yenen sayı", h["avg_points_allowed"], a["avg_points_allowed"], num(h["avg_points_allowed"]), num(a["avg_points_allowed"]), True),
+    ])
     mt = core.model_a()["metrics_test"]
-    st.caption("Kırmızı: o istatistikte önde olan takım. Sezon değerleri, ilk maçlarda geçen sezonla harmanlanır. "
-               f"Modelin 2023-24 ve sonrasındaki doğruluğu: {pct(mt['accuracy'])}. Sakatlıkları görmez.")
+    st.caption(
+        "Turuncu: o istatistikte önde olan takım. Sezon değerleri, ilk maçlarda geçen sezonla harmanlanır. "
+        f"Modelin 2023-24 ve sonrasındaki doğruluğu: {pct(mt['accuracy'])}. Sakatlıkları görmez."
+    )
 
 
 # ------------------------------------------------------------------ 2. player
@@ -235,9 +451,12 @@ def tab_player():
     home = c1.toggle("Ev sahibi", bool(at_home), key=f"b_home_{team}")
     starter = c2.toggle("İlk beşte", bool(me["starter_now"]), key=f"b_start_{pid}")
     mates = ps[(ps["playerteamId"] == team) & (ps.index != pid)]
-    out = c3.multiselect("Oynamayacak takım arkadaşları", list(mates.index), format_func=ps["name"].get, key=f"b_out_{pid}", placeholder="Eksik yok",
-                         default=list(mates.index[(mates["games_missed"] >= 2) & (mates["rot_pts"] > 0)]),
-                         help="Varsayılan: takımının son 2 maçında oynamayan rotasyon oyuncuları (15+ dakika).")
+    out = c3.multiselect(
+        "Oynamayacak takım arkadaşları", list(mates.index), format_func=ps["name"].get,
+        key=f"b_out_{pid}", placeholder="Eksik yok",
+        default=list(mates.index[(mates["games_missed"] >= 2) & (mates["rot_pts"] > 0)]),
+        help="Varsayılan: takımının son 2 maçında oynamayan rotasyon oyuncuları (15+ dakika).",
+    )
     if me["games_missed"] >= 2:
         st.warning(f"{me['name']} takımının son {int(me['games_missed'])} maçında oynamadı. Tahmin, oynayacağı varsayımıyla.")
     p = core.predict_player(pid, opp, home, pd.Timestamp(date), out, starter)
@@ -246,8 +465,10 @@ def tab_player():
         with col.container(border=True):
             st.metric(f"{tr} tahmini", num(p[c]), f"{num(p[c] - me[f'{s}_season'], 1, True)} sezon ortalamasına göre", delta_color="off")
             st.markdown(f"Aralık: **{num(max(p[c] - mae[c], 0))} – {num(p[c] + mae[c])}**")
-    st.caption(f"Aralık = tahmin ± MAE (modelin benzer düzeydeki tahminlerde yaptığı ortalama hata). Test maçlarında gerçek değer bu aralığa sayıda {pct(cover['points']['within'], 0)}, "
-               f"ribaundda {pct(cover['reboundsTotal']['within'], 0)}, asistte {pct(cover['assists']['within'], 0)} oranında girdi.")
+    st.caption(
+        f"Aralık = tahmin ± MAE (modelin benzer düzeydeki tahminlerde yaptığı ortalama hata). Test maçlarında gerçek değer bu aralığa sayıda {pct(cover['points']['within'], 0)}, "
+        f"ribaundda {pct(cover['reboundsTotal']['within'], 0)}, asistte {pct(cover['assists']['within'], 0)} oranında girdi."
+    )
 
     g = core.table("player_recent")
     g = g[g["personId"] == pid].tail(10)
@@ -370,7 +591,7 @@ def tab_teams():
         z = q[q["play_style"] == n]
         if len(z):
             fig.add_scatter(x=z[cx], y=z[cy], mode="markers+text" if one else "markers", name=n, text=z["teamId"].map(core.code), textposition="top center",
-                            textfont=dict(size=11, color="#c9d5da"), marker=dict(size=9, color=col, opacity=.85 if hl is None else .3, line=dict(width=1, color="#00141e")),
+                            textfont=dict(size=11, color="#c9d5da"), marker=dict(size=9, color=col, opacity=.85 if hl is None else .3, line=dict(width=1, color="#0B1120")),
                             customdata=np.stack([z["season"], z["teamCity"] + " " + z["teamName"], (100 * z["win_rate"]).round(1)], axis=1),
                             hovertemplate="%{customdata[1]} %{customdata[0]}<br>Galibiyet %%{customdata[2]}<extra>" + n + "</extra>")
     if hl is not None:
@@ -410,7 +631,7 @@ def tab_archetypes():
         t["name"] = t["name"] + " (" + t.pop("season") + ")"
         t.columns = ["Oyuncu", "Arketip", "Mesafe", "SAY", "RİB", "AST"]
         st.dataframe(t.style.format("{:.1f}", subset=["SAY", "RİB", "AST"], decimal=",").format("{:.2f}", subset=["Mesafe"], decimal=","),
-                     hide_index=True, width="stretch")
+                     hide_index=True, use_container_width=True)
         st.caption("Mesafe küçüldükçe benzerlik artar. Her oyuncu en benzer sezonuyla bir kez listelenir. "
                    "Sayı, ribaund ve asist 36 dakikaya göre; en az 500 dakika oynanan sezonlar.")
         other = st.selectbox("Radarda karşılaştır", list(near.index), format_func=lambda i: f"{near.loc[i, 'name']} ({near.loc[i, 'season']})",
@@ -419,7 +640,7 @@ def tab_archetypes():
     with right:
         fig = go.Figure()
         th = list(RADAR.values())
-        for z, col, rgba in [(me, BLUE, "rgba(51,140,237,.22)"), (o, ORANGE, "rgba(231,102,36,.18)")]:
+        for z, col, rgba in [(me, BLUE, "rgba(59,130,246,.22)"), (o, ORANGE, "rgba(234,88,12,.18)")]:
             r = [z[f"{k}_pct"] for k in RADAR]
             raw = [num(100 * z[k]) + "%" if k in ("3PAr", "TS_pct") else num(z[k]) for k in RADAR]
             fig.add_scatterpolar(r=r + r[:1], theta=th + th[:1], customdata=raw + raw[:1], name=f"{z['name']} ({z['season']})", fill="toself", fillcolor=rgba,
@@ -460,8 +681,8 @@ def box_table(p, by_game=False, height=None):
              "DAK": "Oynanan süre", "+/-": "Oyuncu sahadayken skor farkı"}
     dash = lambda v: "-" if pd.isna(v) or v == 0 else f"{v:.0f}"
     s = t.style.format(dash, subset=list(t.columns[2:])).format(clock, subset=["DAK"]) \
-        .set_properties(subset=["SAY"], **{"background-color": "#12303c", "font-weight": "700"})
-    st.dataframe(s, hide_index=True, width="stretch", height=height or 35 * (len(t) + 1) + 3,
+        .set_properties(subset=["SAY"], **{"background-color": "#172554", "font-weight": "700"})
+    st.dataframe(s, hide_index=True, use_container_width=True, height=height or 35 * (len(t) + 1) + 3,
                  column_config={first[0]: st.column_config.TextColumn(pinned=True), **{k: st.column_config.NumberColumn(help=v) for k, v in helps.items()}})
 
 
@@ -483,10 +704,10 @@ def tab_games():
         return
     g = tb[tb["gameId"] == gid]
     h, a = g[g["home"] == 1].iloc[0], g[g["home"] == 0].iloc[0]
-    kind = {1: "Hazırlık maçı", 2: "Normal sezon", 4: "Playoff", 5: "Play-in", 6: "Kupa finali"}.get(gid // 10_000_000, "")
-    full = lambda t: escape(core.season_name(t["teamId"], season[:4]))
+    kind = {"Regular Season": "Normal sezon", "Playoffs": "Play-off", "Play-in Tournament": "Play-in"}.get(h["gameType"], "")
+    full = lambda t: escape(f"{t['teamCity']} {t['teamName']}")
     q = [f"q{i}Points" for i in range(1, 5)] + (["otAllPoints"] if max(h["otAllPoints"], a["otAllPoints"]) > 0 else [])
-    html(f'<div class="panel"><div class="score"><div class="t">{full(h)}<div class="muted">Ev sahibi</div></div>'
+    html(f'<div class="panel-hero"><div class="score"><div class="t">{full(h)}<div class="muted">Ev sahibi</div></div>'
          f'<div><div class="s">{h.teamScore} – {a.teamScore}</div><div class="muted">{day(h.gameDate, True)} · {kind}</div></div>'
          f'<div class="t">{full(a)}<div class="muted">Deplasman</div></div></div></div>')
     quarters_ok = all(abs(t[q].sum() - t["teamScore"]) < 1 for t in (h, a))
@@ -520,11 +741,11 @@ def tab_games():
             st.markdown("**Oyun**")
             rows = [n("Ribaund", "reboundsTotal"), n("Hücum Ribaundu", "reboundsOffensive"), n("Savunma Ribaundu", "reboundsDefensive"), n("Asist", "assists"),
                     n("Top Çalma", "steals"), n("Blok", "blocks"), n("Top Kaybı", "turnovers", True), n("Faul", "foulsPersonal", True)]
-            if season != "2021-22":       # these columns are broken in the source that season
+            if season != "2021-22":
                 rows += [n("Boyalı Alan Sayısı", "pointsInThePaint"), n("Hızlı Hücum Sayısı", "pointsFastBreak"),
                          n("İkinci Şans Sayısı", "pointsSecondChance"), n("Yedeklerin Sayısı", "benchPoints")]
             stat_bars([x for x in rows if x[1] + x[2] > 0])
-        st.caption(f"Sol {core.code(h.teamId)}, sağ {core.code(a.teamId)}. Kırmızı: önde olan takım (top kaybı ve faulde az olan).")
+        st.caption(f"Sol {core.code(h.teamId)}, sağ {core.code(a.teamId)}. Turuncu: önde olan takım (top kaybı ve faulde az olan).")
     else:
         p = core.player_box(gid)
         if p.empty:
@@ -538,7 +759,7 @@ def tab_games():
 
 
 # ------------------------------------------------------------------ 6. season forecast
-ZONES = {"Playoff": "#00a888", "Play-in": "#d28e05", "Playoff dışı": "#4a5d66"}
+ZONES = {"Playoff": "#00A888", "Play-in": "#D28E05", "Playoff dışı": "#475569"}
 
 
 def zone(seed):
@@ -607,8 +828,8 @@ def tab_season():
         c = odds.set_index("teamId").loc[champ]
         c1, c2 = st.columns([1, 1.3], gap="large")
         with c1:
-            html(f'<div class="panel" style="text-align:center"><div class="muted">Tahmini şampiyon</div><div style="font-size:1.8rem;font-weight:700">🏆 {core.team_name(champ)}</div>'
-                 f'<div class="muted">Finalde {core.team_name(loser)} karşısında {score}</div><div style="font-size:1.3rem;font-weight:600;margin-top:10px">{pct(c["champion"], 0)}</div>'
+            html(f'<div class="panel-hero" style="text-align:center"><div class="muted">Tahmini şampiyon</div><div style="font-size:1.8rem;font-weight:800">🏆 {core.team_name(champ)}</div>'
+                 f'<div class="muted">Finalde {core.team_name(loser)} karşısında {score}</div><div style="font-size:1.3rem;font-weight:700;margin-top:10px">{pct(c["champion"], 0)}</div>'
                  f'<div class="muted">10.000 simülasyondaki şampiyonluk oranı</div></div>')
             top = odds.iloc[0]
             if top["teamId"] != champ:
@@ -622,7 +843,7 @@ def tab_season():
                                    hovertemplate="%{y}<br>Şampiyonluk %%{x:.1f}<br>Finale çıkma %%{customdata:.1f}<extra></extra>"))
             plot(style(fig, 290, xaxis=dict(visible=False, range=[0, 115 * q["champion"].max()])), "f_odds")
     else:
-        html(f'<div class="panel" style="text-align:center"><div class="muted">Bu sezonun şampiyonu</div><div style="font-size:1.8rem;font-weight:700">🏆 {core.team_name(champ)}</div>'
+        html(f'<div class="panel-hero" style="text-align:center"><div class="muted">Bu sezonun şampiyonu</div><div style="font-size:1.8rem;font-weight:800">🏆 {core.team_name(champ)}</div>'
              f'<div class="muted">Finalde {core.team_name(loser)} karşısında {score}</div></div>')
         st.caption("Bu, olabilecek sezonlardan yalnızca biri. Her basışta maçlar Mod A olasılıklarıyla yeniden oynanır.")
 
@@ -649,13 +870,105 @@ def tab_season():
         st.caption("Skor sütunu serideki galibiyet sayısıdır; play-in tek maçtır.")
 
 
-# ------------------------------------------------------------------ page
+# ------------------------------------------------------------------ page layout & sidebar nav
 if not (core.READY / "schedule.parquet").exists():
     st.error("Uygulama verisi yok. Önce şunu çalıştır: python src/build_app_data.py")
     st.stop()
-st.title("🏀 NBA Analiz ve Tahmin")
-st.caption(f"Veriler {day(core.table('team_box')['gameDate'].max(), True)} tarihine kadar. Tahminler o günkü forma dayanır.")
-for tab, draw in zip(st.tabs(["Maç Tahmini", "Oyuncu Tahmini", "Takım Analizi", "Benzer Oyuncular", "Maç Merkezi", "Sezon Tahmini"]),
-                     [tab_winner, tab_player, tab_teams, tab_archetypes, tab_games, tab_season]):
-    with tab:
-        draw()
+
+NAV_ITEMS = [
+    ("winner", "◎  Maç Tahmini", tab_winner),
+    ("player", "↗  Oyuncu Tahmini", tab_player),
+    ("teams", "▤  Takım Analizi", tab_teams),
+    ("archetypes", "⊞  Benzer Oyuncular", tab_archetypes),
+    ("games", "▣  Maç Merkezi", tab_games),
+    ("season", "◫  Sezon Tahmini", tab_season),
+]
+
+if "nav_page" not in st.session_state:
+    st.session_state.nav_page = "winner"
+
+NBA_LOGO_URL = "https://cdn.nba.com/logos/leagues/logo-nba.svg"
+LOCAL_LOGO = Path(__file__).parent / "assets" / "nba_logo.png"
+
+logo_src = NBA_LOGO_URL
+if LOCAL_LOGO.exists():
+    b64 = base64.b64encode(LOCAL_LOGO.read_bytes()).decode("ascii")
+    logo_src = f"data:image/png;base64,{b64}"
+
+# Logoyu doğrudan stSidebarHeader içine CSS ::before ile ekle
+html(f"""<style>
+div[data-testid="stSidebarHeader"] {{
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 0.9rem 1rem 0.4rem 1rem !important;
+    gap: 10px !important;
+}}
+div[data-testid="stSidebarHeader"]::before {{
+    content: "";
+    display: inline-block;
+    width: 244px;
+    height: 44px;
+    flex-shrink: 0;
+    background-image: url("{escape(logo_src)}");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: left center;
+}}
+
+</style>""")
+
+with st.sidebar:
+    with st.container(border=True):
+        for key, label_txt, _ in NAV_ITEMS:
+            is_active = st.session_state.nav_page == key
+            if st.button(
+                label_txt,
+                key=f"nav_{key}",
+                use_container_width=True,
+                type="primary" if is_active else "secondary",
+            ):
+                st.session_state.nav_page = key
+                st.rerun()
+
+    html(
+        '<div style="'
+        'margin-top:16px;'
+        'padding:16px 16px 14px 16px;'
+        'border-radius:22px;'
+        'background:radial-gradient(circle at 92% 10%, rgba(201,8,42,0.22) 0%, rgba(16,26,48,0.78) 52%, rgba(10,16,30,0.92) 100%);'
+        'border:1px solid rgba(148,163,184,0.16);'
+        'box-shadow:inset 0 1px 0 rgba(255,255,255,0.06);'
+        '">'
+        '  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">'
+        '    <span style="font-size:0.78rem;font-weight:700;letter-spacing:0.14em;color:#94A3B8;">NBA ENGINE</span>'
+      
+        '  </div>'
+        '  <svg viewBox="0 0 260 112" width="100%" style="display:block;border-radius:14px;background:rgba(10,16,29,0.72);border:1px solid rgba(148,163,184,0.14);">'
+        '    <defs>'
+        '      <filter id="glow-red" x="-50%" y="-50%" width="200%" height="200%">'
+        '        <feGaussianBlur stdDeviation="3.5" result="blur"/>'
+        '        <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        '      </filter>'
+        '    </defs>'
+        '    <path d="M22 112 L22 80 A108 82 0 0 1 238 80 L238 112" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="1.6"/>'
+        '    <rect x="92" y="42" width="76" height="70" fill="rgba(59,130,246,0.10)" stroke="rgba(59,130,246,0.45)" stroke-width="1.4"/>'
+        '    <circle cx="130" cy="42" r="22" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="1.4"/>'
+        '    <line x1="106" y1="95" x2="154" y2="95" stroke="rgba(226,232,240,0.55)" stroke-width="2.6" stroke-linecap="round"/>'
+        '    <circle cx="130" cy="88" r="8" fill="none" stroke="#EF4444" stroke-width="2.6" filter="url(#glow-red)"/>'
+        '    <circle cx="58" cy="60" r="4.2" fill="#3B82F6"/>'
+        '    <circle cx="196" cy="54" r="4.2" fill="#EA580C"/>'
+        '    <line x1="130" y1="22" x2="130" y2="79" stroke="rgba(239,68,68,0.72)" stroke-width="1.8" stroke-dasharray="4 4"/>'
+        '    <circle cx="130" cy="21" r="5" fill="#EF4444" filter="url(#glow-red)"/>'
+        '  </svg>'
+        '  <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;font-size:0.78rem;">'
+        '    <span style="color:#F8FAFC;font-weight:700;">2000 – Günümüz</span>'
+        '    <span style="color:#94A3B8;letter-spacing:0.04em;">Elo · SHAP · 10K</span>'
+        '  </div>'
+        '</div>'
+    )
+
+NAV_MAP = {key: draw for key, _, draw in NAV_ITEMS}
+
+NAV_MAP = {key: draw for key, _, draw in NAV_ITEMS}
+NAV_MAP[st.session_state.nav_page]()
