@@ -2,4 +2,7 @@ streamlit
 pandas
 numpy
 plotly
+joblib
 pyarrow
+scikit-learn
+xgboost
