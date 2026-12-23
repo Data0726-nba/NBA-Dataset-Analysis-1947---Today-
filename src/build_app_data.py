@@ -42,6 +42,18 @@ def mod_a_state(tg, elo):
     return f[["teamId", "last_game"] + [c for c in maf.TEAM_FEATURES if c not in ("days_rest", "b2b")]]
 
 
+def feature_cov(bundle):
+    """How Mod A's features move together in its training seasons, for the SHAP bars (app_core.shapley).
+    Rest has nothing to do with team strength (correlation 0.02 at most), so that part is exactly 0."""
+    f = pd.read_parquet(DATA / "features_mod_a.parquet")
+    c = f.loc[f["season_start"] <= bundle["train_until_season"], bundle["features"]].cov()
+    rest = ["rest_diff", "home_b2b", "away_b2b"]
+    strength = [x for x in c.columns if x not in rest]
+    c.loc[strength, rest] = c.loc[rest, strength] = 0.0
+    json.dump({"features": list(c.columns), "cov": [[float(f"{v:.6g}") for v in r] for r in c.to_numpy()]},
+              open(OUT / "mod_a_cov.json", "w"))
+
+
 def eras():
     """League averages per season, 1946-47 -> today (Games.csv + TeamStatistics.csv)."""
     g = pd.read_csv(DATA / "Games.csv", low_memory=False,
@@ -228,6 +240,7 @@ def main():
     # Mod A
     bundle = pickle.load(open(ROOT / "models" / "mod_a_winner.pkl", "rb"))
     save(mod_a_state(maf.load_team_games(DATA / "Games_join_TeamStatistics.parquet"), bundle["elo"]), "team_state_a")
+    feature_cov(bundle)
 
     team_seasons(joined, bundle["elo"])
 
