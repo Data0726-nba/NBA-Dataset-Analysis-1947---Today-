@@ -1,0 +1,5 @@
+test,p_value,significant
+Home Win Rate Z-Test,0.000542,True
+Average Margin Welch T-Test,0.008583,True
+Season-Level Margin Welch T-Test,0.018546,True
+Close Games Z-Test,0.077937,False

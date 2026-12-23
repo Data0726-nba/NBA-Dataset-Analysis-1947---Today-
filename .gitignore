@@ -1,5 +1,7 @@
 .DS_Store
 
-data/
+data/*
+# Power BI raporunun (nbaekip.pbix) okudugu veriler
+!data/powerbi_exports/
 models/
 .DS_Store
