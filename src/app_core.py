@@ -46,6 +46,17 @@ def code(t):
     return TEAMS[int(t)][1]
 
 
+def logo_url(t):
+    """Official NBA CDN logo; team ids in this project are NBA.com team ids."""
+    return f"https://cdn.nba.com/logos/nba/{int(t)}/global/L/logo.svg"
+
+
+def logo(t, size=24):
+    """<img> tag for inline use in st.markdown / html() blocks."""
+    return (f'<img class="team-logo" src="{logo_url(t)}" alt="{code(t)}" width="{size}" height="{size}" '
+            f'loading="lazy" style="width:{size}px;height:{size}px">')
+
+
 @st.cache_data(show_spinner=False)
 def table(name):
     return pd.read_parquet(READY / f"{name}.parquet")

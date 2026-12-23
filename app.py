@@ -173,6 +173,9 @@ section[data-testid="stSidebar"] button[kind="primary"] {
     text-align: center;
 }
 .score .t { font-size: 1.2rem; font-weight: 700; color: #c4c4c4; }
+.score .t .team-logo { display: block; margin: 0 auto 8px; }
+.team-logo { vertical-align: middle; object-fit: contain; filter: drop-shadow(0 0 1.5px rgba(255,255,255,.45)); }
+.team-name { display: inline-flex; align-items: center; gap: 8px; }
 .score .vs { font-size: 1rem; font-weight: 800; color: #CBD5E1; letter-spacing: 0.12em; margin-bottom: 4px; }
 .score .s { font-size: 2.3rem; font-weight: 800; white-space: nowrap; color: #FFFFFF; letter-spacing: 0.02em; }
 .muted { color: #c4c4c4; font-size: 0.84rem; opacity: 0.85; }
@@ -362,9 +365,9 @@ def tab_winner():
     html(
         f'<div class="panel-hero">'
         f'<div class="score">'
-        f'  <div class="t">{H}<div class="muted">Ev sahibi</div></div>'
+        f'  <div class="t">{core.logo(home, 64)}{H}<div class="muted">Ev sahibi</div></div>'
         f'  <div><div class="vs">VS</div><div class="s">{pct(r["p"], 0)} – {pct(1 - r["p"], 0)}</div></div>'
-        f'  <div class="t">{A}<div class="muted">Deplasman</div></div>'
+        f'  <div class="t">{core.logo(away, 64)}{A}<div class="muted">Deplasman</div></div>'
         f'</div>'
         f'<div class="prob">'
         f'  <div style="width:{100 * r["p"]:.1f}%;background:rgb(222 218 218)"></div>'
@@ -403,11 +406,11 @@ def tab_winner():
             g = core.last_games(t)
             rows = "".join(
                 f'<div class="form"><span class="chip" style="background:{"#15803D" if w.win else "#9F1239"}">{"G" if w.win else "M"}</span>'
-                f'<span>{int(w.teamScore)}–{int(w.opponentScore)}</span><span>{core.code(w.opponentTeamId)} {"(ev)" if w.home else "(dep)"}</span>'
+                f'<span>{int(w.teamScore)}–{int(w.opponentScore)}</span><span class="team-name" style="gap:6px">{core.logo(w.opponentTeamId, 18)}{core.code(w.opponentTeamId)} {"(ev)" if w.home else "(dep)"}</span>'
                 f'<span class="muted" style="margin-left:auto">{day(w.gameDate)}</span></div>'
                 for w in g.itertuples()
             )
-            html(f'<div class="panel" style="padding:12px 16px"><b>{core.team_name(t)}</b>{rows}</div>')
+            html(f'<div class="panel" style="padding:12px 16px"><b class="team-name">{core.logo(t, 28)}{core.team_name(t)}</b>{rows}</div>')
 
     st.markdown(f"**Takım karşılaştırması** · {H} (sol), {A} (sağ)")
     h, a = r["home"], r["away"]
@@ -707,9 +710,10 @@ def tab_games():
     kind = {"Regular Season": "Normal sezon", "Playoffs": "Play-off", "Play-in Tournament": "Play-in"}.get(h["gameType"], "")
     full = lambda t: escape(f"{t['teamCity']} {t['teamName']}")
     q = [f"q{i}Points" for i in range(1, 5)] + (["otAllPoints"] if max(h["otAllPoints"], a["otAllPoints"]) > 0 else [])
-    html(f'<div class="panel-hero"><div class="score"><div class="t">{full(h)}<div class="muted">Ev sahibi</div></div>'
+    lg = lambda t: core.logo(t["teamId"], 64) if int(t["teamId"]) in core.TEAMS else ""
+    html(f'<div class="panel-hero"><div class="score"><div class="t">{lg(h)}{full(h)}<div class="muted">Ev sahibi</div></div>'
          f'<div><div class="s">{h.teamScore} – {a.teamScore}</div><div class="muted">{day(h.gameDate, True)} · {kind}</div></div>'
-         f'<div class="t">{full(a)}<div class="muted">Deplasman</div></div></div></div>')
+         f'<div class="t">{lg(a)}{full(a)}<div class="muted">Deplasman</div></div></div></div>')
     quarters_ok = all(abs(t[q].sum() - t["teamScore"]) < 1 for t in (h, a))
     if quarters_ok:
         head = "".join(f"<th>{x}</th>" for x in ["1Ç", "2Ç", "3Ç", "4Ç", "UZ"][:len(q)])
@@ -777,7 +781,7 @@ def standings(t, forecast):
         w = int(round(r.wins))
         extra = f"<td>{r.wins_lo:.0f}–{r.wins_hi:.0f}</td><td>{chance(r.playoff)}</td>" if forecast else ""
         body += (f'<tr class="{"cut" if r.seed in (6, 10) else ""}"><td><span class="zone" style="background:{ZONES[zone(r.seed)]}"></span>{r.seed}</td>'
-                 f"<td>{core.team_name(r.teamId)}</td><td>{r.wins_now}-{r.losses_now}</td><td><b>{w}-{82 - w}</b></td>{extra}</tr>")
+                 f'<td><span class="team-name">{core.logo(r.teamId, 22)}{core.team_name(r.teamId)}</span></td><td>{r.wins_now}-{r.losses_now}</td><td><b>{w}-{82 - w}</b></td>{extra}</tr>')
     return f'<div class="panel"><table class="st"><tr>{head}</tr>{body}</table></div>'
 
 
@@ -828,7 +832,7 @@ def tab_season():
         c = odds.set_index("teamId").loc[champ]
         c1, c2 = st.columns([1, 1.3], gap="large")
         with c1:
-            html(f'<div class="panel-hero" style="text-align:center"><div class="muted">Tahmini şampiyon</div><div style="font-size:1.8rem;font-weight:800">🏆 {core.team_name(champ)}</div>'
+            html(f'<div class="panel-hero" style="text-align:center"><div class="muted">Tahmini şampiyon</div><div style="margin:10px 0 4px">{core.logo(champ, 88)}</div><div style="font-size:1.8rem;font-weight:800">🏆 {core.team_name(champ)}</div>'
                  f'<div class="muted">Finalde {core.team_name(loser)} karşısında {score}</div><div style="font-size:1.3rem;font-weight:700;margin-top:10px">{pct(c["champion"], 0)}</div>'
                  f'<div class="muted">10.000 simülasyondaki şampiyonluk oranı</div></div>')
             top = odds.iloc[0]
@@ -843,7 +847,7 @@ def tab_season():
                                    hovertemplate="%{y}<br>Şampiyonluk %%{x:.1f}<br>Finale çıkma %%{customdata:.1f}<extra></extra>"))
             plot(style(fig, 290, xaxis=dict(visible=False, range=[0, 115 * q["champion"].max()])), "f_odds")
     else:
-        html(f'<div class="panel-hero" style="text-align:center"><div class="muted">Bu sezonun şampiyonu</div><div style="font-size:1.8rem;font-weight:800">🏆 {core.team_name(champ)}</div>'
+        html(f'<div class="panel-hero" style="text-align:center"><div class="muted">Bu sezonun şampiyonu</div><div style="margin:10px 0 4px">{core.logo(champ, 88)}</div><div style="font-size:1.8rem;font-weight:800">🏆 {core.team_name(champ)}</div>'
              f'<div class="muted">Finalde {core.team_name(loser)} karşısında {score}</div></div>')
         st.caption("Bu, olabilecek sezonlardan yalnızca biri. Her basışta maçlar Mod A olasılıklarıyla yeniden oynanır.")
 
