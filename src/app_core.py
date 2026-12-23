@@ -108,23 +108,39 @@ FACTORS = {
 }
 
 
-def shapley(predict, x, groups):
+@st.cache_data(show_spinner=False)
+def feature_cov():
+    """How Mod A's features move together (covariance, written by build_app_data.py)."""
+    c = json.loads((READY / "mod_a_cov.json").read_text())
+    return pd.DataFrame(c["cov"], index=c["features"], columns=c["features"])
+
+
+def shapley(predict, x, groups, cov):
     """Exact Shapley values against x = 0 (two equal, equally rested teams).
 
     base + sum(values) == predict(x), so the values are percentage points.
+    A subset knows only some of the features. The others get the value expected from the known ones
+    (cov): a team with a low Elo is expected to have a low win % too, so the two share their effect.
+    With 0 instead, win % pointed the wrong way, because it was judged between teams of equal Elo.
     """
     names, n = list(groups), len(groups)
+    row = x.iloc[0].to_numpy(float)
+    cov = cov.loc[x.columns, x.columns].to_numpy(float)
+    sd = np.where(np.diag(cov) > 0, np.sqrt(np.diag(cov)), 1)
+    corr = cov / np.outer(sd, sd)
     subsets = [s for r in range(n + 1) for s in combinations(range(n), r)]
     X = np.zeros((len(subsets), x.shape[1]))
-    for row, s in enumerate(subsets):
-        for i in s:
-            cols = [x.columns.get_loc(c) for c in groups[names[i]]]
-            X[row, cols] = x.iloc[0, cols]
+    for k, s in enumerate(subsets):
+        known = [x.columns.get_loc(c) for i in s for c in groups[names[i]]]
+        if known:
+            weights = corr[:, known] @ np.linalg.pinv(corr[np.ix_(known, known)], rcond=1e-4)
+            X[k] = weights @ (row[known] / sd[known]) * sd
+            X[k, known] = row[known]
     v = dict(zip(subsets, predict(pd.DataFrame(X, columns=x.columns))))
     phi = {}
     for i, name in enumerate(names):
-        phi[name] = sum(factorial(len(s)) * factorial(n - len(s) - 1) / factorial(n)
-                        * (v[tuple(sorted(s + (i,)))] - v[s]) for s in subsets if i not in s)
+        phi[name] = round(sum(factorial(len(s)) * factorial(n - len(s) - 1) / factorial(n)
+                              * (v[tuple(sorted(s + (i,)))] - v[s]) for s in subsets if i not in s), 12) + 0.0
     return v[()], phi
 
 
@@ -145,7 +161,7 @@ def predict_game(home, away, date):
     def predict(d):
         return bundle["model"].predict_proba(d)[:, 1]
 
-    base, phi = shapley(predict, X, FACTORS)
+    base, phi = shapley(predict, X, FACTORS, feature_cov())
     elo = 1 / (1 + 10 ** (-(x["elo_diff"] + bundle["elo"]["home_adv"]) / 400))
     return {"p": float(predict(X)[0]), "base": float(base), "factors": phi, "elo": float(elo),
             "home": h.to_dict(), "away": a.to_dict()}
@@ -178,9 +194,26 @@ def season_code(team, season_start):
     return team_seasons().loc[(int(team), int(season_start)), "code"]
 
 
-SEASON_FACTORS = {"Elo ve galibiyet yüzdesi": ["elo_diff", "win_pct_diff", "win_rate_last5_diff"],
+SEASON_FACTORS = {"Elo farkı": FACTORS["Elo farkı"],
+                  "Sezon galibiyet yüzdesi": ["win_pct_diff", "win_rate_last5_diff"],
                   "Hücum / savunma verimliliği": FACTORS["Hücum / savunma verimliliği"],
                   "Sayı ortalamaları": ["avg_points_last5_diff", "avg_points_allowed_diff"]}
+
+
+def season_profile(t):
+    """Model inputs of one team-season, or of the whole table, against the league average of its season."""
+    return {"elo": t["elo"], "win_pct": t["win_pct"], "win_rate_last5": t["win_pct"],
+            "off_rtg": t["off_rtg"] - t["lg_rtg"], "def_rtg": t["def_rtg"] - t["lg_rtg"],
+            "net_rtg": t["off_rtg"] - t["def_rtg"],
+            "avg_points_last5": t["pts"] - t["lg_pts"], "avg_points_allowed": t["opp"] - t["lg_pts"]}
+
+
+@st.cache_data(show_spinner=False)
+def season_cov():
+    """feature_cov for the season averages that predict_seasons uses."""
+    f = model_a()["features"]
+    c = pd.DataFrame(season_profile(team_seasons())).add_suffix("_diff").cov()
+    return c.reindex(index=f, columns=f, fill_value=0.0)
 
 
 @st.cache_data(show_spinner=False)
@@ -192,13 +225,7 @@ def predict_seasons(home, away):
     """
     s = team_seasons()
     h, a = s.loc[home], s.loc[away]
-
-    def rel(t):
-        return {"elo": t["elo"], "win_pct": t["win_pct"], "win_rate_last5": t["win_pct"],
-                "off_rtg": t["off_rtg"] - t["lg_rtg"], "def_rtg": t["def_rtg"] - t["lg_rtg"],
-                "net_rtg": t["off_rtg"] - t["def_rtg"],
-                "avg_points_last5": t["pts"] - t["lg_pts"], "avg_points_allowed": t["opp"] - t["lg_pts"]}
-    rh, ra = rel(h), rel(a)
+    rh, ra = season_profile(h), season_profile(a)
     x = {f"{c}_diff": rh[c] - ra[c] for c in rh}
     x.update(rest_diff=0, home_b2b=0, away_b2b=0)
     bundle = model_a()
@@ -207,7 +234,7 @@ def predict_seasons(home, away):
     def predict(d):
         return bundle["model"].predict_proba(d)[:, 1]
 
-    base, phi = shapley(predict, X, SEASON_FACTORS)
+    base, phi = shapley(predict, X, SEASON_FACTORS, season_cov())
     elo = 1 / (1 + 10 ** (-(x["elo_diff"] + bundle["elo"]["home_adv"]) / 400))
     return {"p": float(predict(X)[0]), "base": float(base), "factors": phi, "elo": float(elo),
             "home": h.to_dict(), "away": a.to_dict()}
