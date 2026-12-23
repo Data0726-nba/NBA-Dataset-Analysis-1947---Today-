@@ -258,6 +258,52 @@ header[data-testid="stHeader"] {
     background-color: rgb(14, 27, 55) !important;
     background: rgb(14, 27, 55) !important;
 }
+
+
+/* KPI delta pill'leri (pozitif / negatif / nötr) */
+[data-testid="stMetricDelta"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px;
+    border-radius: 999px !important;
+    padding: 4px 11px !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    line-height: 1.2 !important;
+    margin-top: 6px !important;
+}
+
+/* Negatif değişim */
+[data-testid="stMetricDelta"]:has(svg[data-testid="stMetricDeltaIcon-Down"]),
+[data-testid="stMetricDelta"][aria-label*="down" i] {
+    background: rgba(239, 68, 68, 0.14) !important;
+    color: #FCA5A5 !important;
+    border: 1px solid rgba(239, 68, 68, 0.28) !important;
+}
+
+/* Pozitif değişim */
+[data-testid="stMetricDelta"]:has(svg[data-testid="stMetricDeltaIcon-Up"]),
+[data-testid="stMetricDelta"][aria-label*="up" i] {
+    background: rgba(16, 185, 129, 0.14) !important;
+    color: #6EE7B7 !important;
+    border: 1px solid rgba(16, 185, 129, 0.28) !important;
+}
+
+/* delta_color="off" kullanıldığında metin üzerinden ayırma */
+[data-testid="stMetricDelta"] > div {
+    color: inherit !important;
+}
+
+/* Sunum için sade not / özet kutusu */
+.note-box {
+    margin-top: 10px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.62);
+    border-left: 3px solid #3B82F6;
+    color: #E2E8F0;
+    font-size: 0.88rem;
+}
 </style>""", unsafe_allow_html=True)
 
 
@@ -581,7 +627,7 @@ def tab_teams():
         v = d[c].dropna()
         with col.container(border=True):
             if len(v):
-                delta = f"{num(k * (v.iloc[-1] - v.iloc[0]), 1, True)} ({label(v.index[0])} → {label(v.index[-1])})" if len(v) > 1 else None
+                delta = f"{num(k * (v.iloc[-1] - v.iloc[0]), 1, True)}" if len(v) > 1 else None
                 st.metric(name, u + num(k * v.iloc[-1]), delta, delta_color="off")
             else:
                 st.metric(name, "–", help="Bu dönem için veri yok.")
@@ -963,7 +1009,6 @@ if LOCAL_LOGO.exists():
     b64 = base64.b64encode(LOCAL_LOGO.read_bytes()).decode("ascii")
     logo_src = f"data:image/png;base64,{b64}"
 
-# Logoyu doğrudan stSidebarHeader içine CSS ::before ile ekle
 html(f"""<style>
 div[data-testid="stSidebarHeader"] {{
     display: flex !important;
