@@ -114,35 +114,62 @@ section[data-testid="stSidebar"] div[data-testid="stVerticalBlockBorderWrapper"]
     border-radius: 22px !important;
     padding: 18px 12px !important;
 }
-section[data-testid="stSidebar"] button[kind="secondary"] {
-    background: transparent !important;
-    border: 1px solid transparent !important;
-    color: #E2E8F0 !important;
+
+section[data-testid="stSidebar"] .stButton button,
+section[data-testid="stSidebar"] button[kind="secondary"],
+section[data-testid="stSidebar"] button[kind="primary"],
+section[data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"],
+section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] {
+    display: flex !important;
+    width: 100% !important;
     justify-content: flex-start !important;
+    align-items: center !important;
     text-align: left !important;
     border-radius: 14px !important;
     padding: 12px 16px !important;
     font-size: 0.94rem !important;
+}
+
+section[data-testid="stSidebar"] .stButton button > div,
+section[data-testid="stSidebar"] .stButton button [data-testid="stMarkdownContainer"] {
+    display: flex !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    text-align: left !important;
+    margin: 0 !important;
+}
+
+section[data-testid="stSidebar"] .stButton button p {
+    width: 100% !important;
+    text-align: left !important;
+    margin: 0 !important;
+}
+
+section[data-testid="stSidebar"] button[kind="secondary"],
+section[data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] {
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    color: #E2E8F0 !important;
     font-weight: 500 !important;
     transition: background 0.16s ease, border-color 0.16s ease;
 }
-section[data-testid="stSidebar"] button[kind="secondary"]:hover {
+
+section[data-testid="stSidebar"] button[kind="secondary"]:hover,
+section[data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"]:hover {
     background: rgba(255, 255, 255, 0.04) !important;
 }
-section[data-testid="stSidebar"] button[kind="primary"] {
+
+section[data-testid="stSidebar"] button[kind="primary"],
+section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] {
     position: relative !important;
     background: radial-gradient(circle at 18% 50%, rgba(201, 8, 42, 0.30) 0%, rgba(28, 18, 34, 0.72) 72%) !important;
     border: 1px solid rgba(201, 8, 42, 0.36) !important;
     color: #FFFFFF !important;
-    justify-content: flex-start !important;
-    text-align: left !important;
-    border-radius: 14px !important;
-    padding: 12px 16px !important;
-    font-size: 0.94rem !important;
     font-weight: 600 !important;
     box-shadow: inset 4px 0 0 #C9082A !important;
 }
-
 /* Cam Efektli Kartlar (Panels) */
 .panel {
     background: rgba(17, 28, 51, 0.72);
@@ -154,7 +181,6 @@ section[data-testid="stSidebar"] button[kind="primary"] {
     margin-bottom: 14px;
 }
 
-/* VS / Olasılık Ana Kartı */
 .panel-hero {
     background: linear-gradient(304deg, rgb(14, 27, 54) 0%, rgb(14, 27, 55) 50%, #f83a4b 100%);
     backdrop-filter: blur(14px);
@@ -320,6 +346,53 @@ header[data-testid="stHeader"] {
         background-color: transparent !important;
     }
 }
+
+/* Menü ikonları: sabit genişlik + ayarlanabilir boşluk */
+section[data-testid="stSidebar"] div[class*="st-key-nav_"] button p {
+    display: flex !important;
+    align-items: center !important;
+    width: 100% !important;
+    text-align: left !important;
+    margin: 0 !important;
+}
+
+
+section[data-testid="stSidebar"] div[class*="st-key-nav_"] button {
+    display: flex !important;
+    width: 100% !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    text-align: left !important;
+}
+
+section[data-testid="stSidebar"] div[class*="st-key-nav_"] button > div,
+section[data-testid="stSidebar"] div[class*="st-key-nav_"] button [data-testid="stMarkdownContainer"] {
+    display: flex !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    text-align: left !important;
+    margin: 0 !important;
+}
+
+section[data-testid="stSidebar"] div[class*="st-key-nav_"] button p {
+    display: flex !important;
+    align-items: center !important;
+    width: 100% !important;
+    text-align: left !important;
+    margin: 0 !important;
+}
+
+section[data-testid="stSidebar"] div[class*="st-key-nav_"] button p::before {
+    display: inline-block !important;
+    width: 20px !important;
+    margin-right: 12px !important; /* İkon ile başlık arası boşluk */
+    text-align: center !important;
+    flex-shrink: 0 !important;
+    line-height: 1 !important;
+}
+
 </style>""", unsafe_allow_html=True)
 
 
@@ -1058,14 +1131,13 @@ def tab_season():
 if not (core.READY / "schedule.parquet").exists():
     st.error("Uygulama verisi yok. Önce şunu çalıştır: python src/build_app_data.py")
     st.stop()
-
 NAV_ITEMS = [
-    ("winner", "◎  Maç Tahmini", tab_winner),
-    ("player", "↗  Oyuncu Tahmini", tab_player),
-    ("teams", "▤  Takım Analizi", tab_teams),
-    ("archetypes", "⊞  Benzer Oyuncular", tab_archetypes),
-    ("games", "▣  Maç Merkezi", tab_games),
-    ("season", "◫  Sezon Tahmini", tab_season),
+    ("winner", "◎\u00A0\u00A0\u00A0Maç Tahmini", tab_winner),
+    ("player", "◈\u00A0\u00A0\u00A0Oyuncu Tahmini", tab_player),
+    ("teams", "▤\u00A0\u00A0\u00A0Takım Analizi", tab_teams),
+    ("archetypes", "⊞\u00A0\u00A0\u00A0Benzer Oyuncular", tab_archetypes),
+    ("games", "▣\u00A0\u00A0\u00A0Maç Merkezi", tab_games),
+    ("season", "◫\u00A0\u00A0\u00A0Sezon Tahmini", tab_season),
 ]
 
 if "nav_page" not in st.session_state:
