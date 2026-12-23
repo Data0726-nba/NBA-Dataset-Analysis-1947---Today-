@@ -761,7 +761,8 @@ def tab_archetypes():
         t.columns = ["Oyuncu", "Arketip", "Mesafe", "SAY", "RİB", "AST"]
         st.dataframe(t.style.format("{:.1f}", subset=["SAY", "RİB", "AST"], decimal=",").format("{:.2f}", subset=["Mesafe"], decimal=","),
                      hide_index=True, use_container_width=True)
-        st.caption("Mesafe küçüldükçe benzerlik artar. Her oyuncu en benzer sezonuyla bir kez listelenir. "
+        st.caption("Mesafe küçüldükçe benzerlik artar; oyun tarzının yanında maç başına süre (rol) de hesaba katılır. "
+                   "Her oyuncu en benzer sezonuyla bir kez listelenir. "
                    "Sayı, ribaund ve asist 36 dakikaya göre; en az 500 dakika oynanan sezonlar.")
         other = st.selectbox("Radarda karşılaştır", list(near.index), format_func=lambda i: f"{near.loc[i, 'name']} ({near.loc[i, 'season']})",
                              key=f"d_cmp_{pid}_{season}_{space}_{same}")

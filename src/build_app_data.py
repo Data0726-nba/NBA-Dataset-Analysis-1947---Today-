@@ -116,6 +116,12 @@ def player_space():
     a = a.merge(pd.read_parquet(DATA / "player_season_ae_totals.parquet"), on=k, validate="one_to_one")
     for c in ["PTS_36", "REB_36", "AST_36", "STL_36", "BLK_36", "3PAr", "TS_pct"]:
         a[f"{c}_pct"] = (a[c].rank(pct=True) * 100).round(1)
+    # Minutes per game played: the per-36 rates alone make a 13-minute bench big look like a star.
+    m = pd.read_parquet(DATA / "players_join_stat.parquet", columns=[*k, "numMinutes"])
+    m["numMinutes"] = pd.to_numeric(m["numMinutes"], errors="coerce")
+    gp = m[m["numMinutes"] > 0].groupby(k).size().rename("gp").reset_index()
+    a = a.merge(gp, on=k, how="left", validate="one_to_one")
+    a["mpg"] = a["minutes"] / a["gp"]
     return a
 
 
