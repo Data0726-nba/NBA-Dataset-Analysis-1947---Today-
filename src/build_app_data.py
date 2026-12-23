@@ -2,6 +2,7 @@
 
 Run again whenever the data or a model changes:   python src/build_app_data.py
 Only the season simulation (about a minute):      python src/build_app_data.py season
+Only the did-not-play list of the match centre:   python src/build_app_data.py dnp
 """
 import json
 import pickle
@@ -198,6 +199,19 @@ def season_forecast(n=10_000):
     save(ss.bracket_table(log, t["seed"].to_numpy()), "season_bracket")
 
 
+def player_dnp():
+    """Players listed in a match-centre game's box score who did not play, with the reason (the raw `comment`)."""
+    games = pd.read_parquet(OUT / "player_box.parquet", columns=["gameId", "personId"])
+    d = pd.read_parquet(DATA / "PlayerStatistics.parquet",
+                        columns=["gameId", "personId", "firstName", "lastName", "playerteamId", "comment"])
+    d = d[d["comment"].notna() & d["gameId"].isin(games["gameId"].unique())]
+    played = d.merge(games, on=["gameId", "personId"], how="left", indicator=True)["_merge"].eq("both").to_numpy()
+    d = d[~played].copy()  # a few rows have a comment and minutes: those are already in player_box
+    d["name"] = (d["firstName"].fillna("") + " " + d["lastName"].fillna("")).str.strip()
+    save(d[["gameId", "personId", "name", "playerteamId", "comment"]].sort_values(["gameId", "playerteamId"]),
+         "player_dnp", row_group_size=20_000)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     print("Building", OUT)
@@ -254,6 +268,7 @@ def main():
     save(pb.sort_values(["gameId", "playerteamId", "points"], ascending=[True, True, False]),
          "player_box", row_group_size=20_000)
     save(pb[pb["season"] >= pb["season"].max() - 1].sort_values(["personId", "gameDateTimeEst"]), "player_recent")
+    player_dnp()
 
     # Mod C / D
     save(eras(), "eras")
@@ -270,4 +285,9 @@ def main():
 
 
 if __name__ == "__main__":
-    season_forecast() if "season" in sys.argv[1:] else main()
+    if "season" in sys.argv[1:]:
+        season_forecast()
+    elif "dnp" in sys.argv[1:]:
+        player_dnp()
+    else:
+        main()
