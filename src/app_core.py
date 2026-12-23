@@ -67,6 +67,15 @@ def player_box(game_id):
     return pd.read_parquet(READY / "player_box.parquet", filters=[("gameId", "==", int(game_id))])
 
 
+@st.cache_data(show_spinner=False, max_entries=200)
+def player_dnp(game_id):
+    """Players of the game who did not play, with the reason. Empty if the table has not been built."""
+    path = READY / "player_dnp.parquet"
+    if not path.exists():
+        return pd.DataFrame(columns=["gameId", "personId", "name", "playerteamId", "comment"])
+    return pd.read_parquet(path, filters=[("gameId", "==", int(game_id))])
+
+
 @st.cache_resource(show_spinner=False)
 def model_a():
     with open(ROOT / "models" / "mod_a_winner.pkl", "rb") as f:

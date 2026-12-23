@@ -1,5 +1,6 @@
 """NBA analytics demo.   Run:  streamlit run app.py"""
 import base64
+import re
 import sys
 from html import escape
 from pathlib import Path
@@ -779,8 +780,11 @@ def clock(m):
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
-def box_table(p, by_game=False, height=None):
-    """Player box score, sortable by clicking a column header."""
+HEADSHOT_URL = "https://cdn.nba.com/headshots/nba/latest/260x190/{}.png"
+
+
+def box_table(p, by_game=False, height=None, photos=False):
+    """Player box score, sortable by clicking a column header. photos=True adds an NBA.com headshot column."""
     first = ("MAÇ", [f"{day(r.gameDateTimeEst)} {'' if r.home else '@'}{core.code(r.opponentteamId)}" for r in p.itertuples()]) if by_game \
         else ("OYUNCU", [short(n) for n in p["name"]])
     f = lambda c: p[c].astype(float).to_numpy()
@@ -795,8 +799,53 @@ def box_table(p, by_game=False, height=None):
     dash = lambda v: "-" if pd.isna(v) or v == 0 else f"{v:.0f}"
     s = t.style.format(dash, subset=list(t.columns[2:])).format(clock, subset=["DAK"]) \
         .set_properties(subset=["SAY"], **{"background-color": "#172554", "font-weight": "700"})
-    st.dataframe(s, hide_index=True, use_container_width=True, height=height or 35 * (len(t) + 1) + 3,
-                 column_config={first[0]: st.column_config.TextColumn(pinned=True), **{k: st.column_config.NumberColumn(help=v) for k, v in helps.items()}})
+    config = {first[0]: st.column_config.TextColumn(pinned=True), **{k: st.column_config.NumberColumn(help=v) for k, v in helps.items()}}
+    if photos:
+        t.insert(0, "FOTO", [HEADSHOT_URL.format(int(x)) if pd.notna(x) else None for x in p["personId"]])
+        s = t.style.format(dash, subset=list(t.columns[3:])).format(clock, subset=["DAK"]) \
+            .set_properties(subset=["SAY"], **{"background-color": "#172554", "font-weight": "700"})
+        config["FOTO"] = st.column_config.ImageColumn("", width=48, pinned=True)
+    st.dataframe(s, hide_index=True, use_container_width=True, height=height or 35 * (len(t) + 1) + 3, column_config=config)
+
+
+DNP_STATUS = {  # the part of the NBA comment before " - "
+    "DNP": "Oynatılmadı", "DND": "Forma giymedi", "DID NOT DRESS": "Forma giymedi", "NWT": "Takımla değil",
+    "NOT WITH TEAM": "Takımla değil", "INACTIVE": "Kadro dışı", "DNT": "Deplasmana gitmedi", "DID NOT TRAVEL": "Deplasmana gitmedi",
+}
+DNP_REASON = {
+    "coach's decision": "Koç kararı", "injury/illness": "Sakatlık / hastalık", "illness": "Hastalık", "flu": "Grip",
+    "rest": "Dinlenme", "personal": "Kişisel nedenler", "personal reasons": "Kişisel nedenler", "not with team": "Takımla değil",
+    "suspension": "Ceza", "suspended": "Ceza", "nba suspension": "Ceza", "league suspension": "Ceza",
+    "concussion": "Beyin sarsıntısı", "g league - two-way": "G League (two-way)", "g league": "G League",
+    "team suspension": "Takım cezası", "health and safety protocols": "Sağlık protokolleri (COVID-19)",
+    "return to competition reconditioning": "Maça dönüş hazırlığı",
+}
+DNP_RE = re.compile(r"^\s*(" + "|".join(sorted(DNP_STATUS, key=len, reverse=True)) + r")(?=$|[\s_\-])[\s_\-]*(.*)$", re.IGNORECASE)
+
+
+def dnp_text(comment):
+    """'DND - Sprained Left Ankle' → ('Forma giymedi', 'Sprained Left Ankle'). Injury details stay in English.
+    Also reads the other spellings in the data: 'NWT_LEAGUE_SUSPENSION', 'DND-microdiscectomy', 'NWT -'."""
+    text = str(comment).strip()
+    m = DNP_RE.match(text)
+    status, reason = (DNP_STATUS[m.group(1).upper()], m.group(2)) if m else ("Oynamadı", text)
+    reason = reason.replace("_", " ").strip(" -")
+    if reason.isupper():
+        reason = reason.capitalize()
+    return status, DNP_REASON.get(reason.lower(), reason) or "–"
+
+
+def dnp_table(d):
+    """Did-not-play list in NBA.com style: photo, name, team, status and reason."""
+    status, reason = zip(*[dnp_text(c) for c in d["comment"]])
+    t = pd.DataFrame({"FOTO": [HEADSHOT_URL.format(int(x)) if pd.notna(x) else None for x in d["personId"]],
+                      "OYUNCU": [short(n) for n in d["name"]], "TAKIM": [core.code(x) for x in d["playerteamId"]],
+                      "DURUM": status, "NEDEN": reason})
+    st.dataframe(t, hide_index=True, use_container_width=True, height=35 * (len(t) + 1) + 3,
+                 column_config={"FOTO": st.column_config.ImageColumn("", width=48, pinned=True),
+                                "OYUNCU": st.column_config.TextColumn(pinned=True),
+                                "DURUM": st.column_config.TextColumn(help="Oynatılmadı: kadroda ama süre almadı. Forma giymedi: maç kadrosuna yazılmadı. "
+                                                                         "Takımla değil: takımla birlikte değildi. Kadro dışı: inaktif listede.")})
 
 
 @st.fragment
@@ -866,10 +915,15 @@ def tab_games():
             st.info("Bu maçın oyuncu istatistikleri veride yok.")
             return
         who = st.segmented_control("Takım filtresi", ["Tümü", core.code(h.teamId), core.code(a.teamId)], default="Tümü", key=f"e_who_{gid}", label_visibility="collapsed")
+        dnp = core.player_dnp(gid)
         if who and who != "Tümü":
             p = p[p["playerteamId"].map(core.code) == who]
-        box_table(p.sort_values(["points", "numMinutes"], ascending=False))
+            dnp = dnp[dnp["playerteamId"].map(core.code) == who]
+        box_table(p.sort_values(["points", "numMinutes"], ascending=False), photos=True)
         st.caption("Sıralamak için sütun başlığına tıkla. Kısaltmanın açıklaması için başlığın üzerine gel.")
+        if not dnp.empty:
+            st.markdown(f"**Oynamayan oyuncular** · {len(dnp)}")
+            dnp_table(dnp)
 
 
 # ------------------------------------------------------------------ 6. season forecast
