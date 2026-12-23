@@ -1021,7 +1021,7 @@ div[data-testid="stSidebarHeader"]::before {{
     content: "";
     display: inline-block;
     width: 244px;
-    height: 44px;
+    height: 94px;
     flex-shrink: 0;
     background-image: url("{escape(logo_src)}");
     background-size: contain;
