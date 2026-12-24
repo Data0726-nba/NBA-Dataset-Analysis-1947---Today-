@@ -1175,7 +1175,7 @@ def tab_season():
         st.caption("Sıralama ortalama galibiyete göre. Her eşleşmede olasılığı yüksek takım ilerler; yüzde, o eşleşmeyi kazanma olasılığı. "
                    "Skor, kazandığı serilerin ortalama sonucu.")
         bt = core.season_backtest()
-        st.markdown(f"**Ne kadar güvenilir?** Aynı yöntemi 2023-24, 2024-25 ve 2025-26 sezonlarının 13 Aralık gününde çalıştırdık. Takım başına ortalama hata "
+        st.markdown(f"**Ne kadar güvenilir?** Aynı yöntemi 2023-24, 2024-25 ve 2025-26 sezonlarının 24 Aralık gününde çalıştırdık. Takım başına ortalama hata "
                     f"{num(np.mean([x['wins_mae'] for x in bt]))} galibiyet; 48 playoff takımının {sum(x['playoff_teams_correct'] for x in bt)}'i doğru. "
                     f"Gerçek şampiyon, modelin sıralamasında sırasıyla {', '.join(str(x['champion_rank']) + '.' for x in bt)} çıktı.")
         st.caption("Sakatlıklar ve takaslar hesaba katılmaz. Eşitlikte ikili averaj ve konferans derecesi kullanılır.")
