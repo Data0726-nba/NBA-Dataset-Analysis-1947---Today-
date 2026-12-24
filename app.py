@@ -781,11 +781,13 @@ def tab_teams():
     c1, c2, c3 = st.columns([1, 2, 2])
     ss = c1.selectbox("Sezon", ["Tümü"] + seasons, key="c_season")
     view = c2.segmented_control("Eksenler", ["PCA", "Tempo ve üçlük", "Lig ortalamasına göre"], default="PCA", key="c_view") or "PCA"
-    hl = c3.selectbox("Takımı vurgula", [None] + core.TEAM_IDS, format_func=lambda t: "–" if t is None else core.team_name(t), key="c_team")
+    hl = c3.selectbox("Takım Seç", [None] + core.TEAM_IDS, format_func=lambda t: "–" if t is None else core.team_name(t), key="c_team")
     q = cl if ss == "Tümü" else cl[cl["season"] == ss]
-    cx, cy, tx, ty = {"PCA": ("x", "y", "1. bileşen", "2. bileşen"),
-                      "Tempo ve üçlük": ("pace_proxy", "3PAr", "Tempo (pozisyon)", "Üçlük oranı"),
-                      "Lig ortalamasına göre": ("pace_proxy_rel", "3PAr_rel", "Tempo (sezon ortalamasından fark)", "Üçlük oranı (sezon ortalamasından fark)")}[view]
+    cx, cy, tx, ty = {
+            "PCA": ("x", "y", "← Pota Altı   |   Tempo & Üçlük →", "↑ Savunma Odaklı"),
+            "Tempo ve üçlük": ("pace_proxy", "3PAr", "Tempo (pozisyon)", "Üçlük oranı"),
+            "Lig ortalamasına göre": ("pace_proxy_rel", "3PAr_rel", "Tempo (sezon ortalamasından fark)", "Üçlük oranı (sezon ortalamasından fark)"),
+        }[view]
     fig = go.Figure()
     one = ss != "Tümü"
     for n, col in STYLE_COLORS.items():
