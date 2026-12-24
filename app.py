@@ -456,7 +456,7 @@ def plot(fig, key):
 
 
 def insight(number, meaning=None, advice=None):
-    st.markdown(f"**Not:** {number}")
+    st.caption(f" {number}")
     #html(f'<div class="note-box"><strong style="color:#F8FAFC;">Sayı:</strong> {escape(number)}</div>')
 
 
