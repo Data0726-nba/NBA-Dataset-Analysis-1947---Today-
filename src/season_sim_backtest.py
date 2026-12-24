@@ -1,4 +1,4 @@
-"""How good is the season simulation? Runs it on 13 December of the test seasons.
+"""How good is the season simulation? Runs it on 24 December of the test seasons.
 
 python src/season_sim_backtest.py   ->   data/app_ready/season_backtest.json
 """
@@ -22,7 +22,7 @@ def main(seasons=(2023, 2024, 2025), n=3000):
     bundle = pickle.load(open(ROOT / "models" / "mod_a_winner.pkl", "rb"))
     out = []
     for y in seasons:
-        cut = pd.Timestamp(f"{y}-12-13")
+        cut = pd.Timestamp(f"{y}-12-24")
         g = tg[(tg["season_start"] == y) & (tg["home"] == 1) & (tg["gameType"] == "Regular Season")].sort_values(["gameDay", "gameId"])
         cup = g["gameDay"].isin(pd.to_datetime(CUP_FINALS)) & (g.groupby("gameDay")["gameId"].transform("size") == 1)
         g = g[~cup].tail(1230)                                # older rows are preseason games
