@@ -1,10 +1,15 @@
 #Mod A (match winner) feature pipeline.
+import json
+import pickle
+
 import numpy as np
 import pandas as pd
+from scipy.optimize import brentq
 
 ELO_START = 1500
 REST_CAP = 5          # 5+ days of rest are treated the same
 PRIOR_GAMES = 10      # season-to-date stats are blended with last season until ~10 games
+HOME_WINDOW = 2600    # games (about two seasons) used to measure today's home-court advantage
 
 RAW_COLS = ["gameId", "gameDate", "season", "teamId", "opponentTeamId", "teamCity", "teamName",
             "home", "win", "teamScore", "opponentScore",
@@ -136,3 +141,33 @@ def game_features(team_df, home_adv=100):
     games["rest_diff"] = games["home_days_rest"] - games["away_days_rest"]
     games["elo_prob"] = 1 / (1 + 10 ** (-(games["elo_diff"] + home_adv) / 400))
     return games.sort_values(["gameDay", "gameId"]).reset_index(drop=True)
+
+
+# ---------------------------------------------------------------- home court
+# The model was trained on 1999-2023, when home teams won more often than they do now.
+# home_shift moves its log-odds so that the last HOME_WINDOW games come out right on average.
+def shifted(p, shift):
+    """Probability p with its log-odds moved by shift."""
+    return 1 / (1 + (1 - p) / p * np.exp(-shift))
+
+
+def home_shift(bundle, team_games, n=HOME_WINDOW):
+    """Log-odds shift that makes the mean prediction of the last n games equal their home win rate."""
+    elo = bundle["elo"]
+    g = game_features(team_features(team_games, **elo), home_adv=elo["home_adv"])
+    g = g[g["home_win"].notna()].tail(n)
+    p = bundle["model"].predict_proba(g[bundle["features"]].astype(float))[:, 1]
+    return float(brentq(lambda s: shifted(p, s).mean() - g["home_win"].mean(), -3, 3))
+
+
+def load_model(root):
+    """Trained Mod A plus the current home_shift (written by build_app_data.py)."""
+    with open(root / "models" / "mod_a_winner.pkl", "rb") as f:
+        bundle = pickle.load(f)
+    bundle["home_shift"] = json.loads((root / "data" / "app_ready" / "mod_a_home.json").read_text())["home_shift"]
+    return bundle
+
+
+def win_prob(bundle, X):
+    """Home win probability at today's home-court advantage."""
+    return shifted(bundle["model"].predict_proba(X)[:, 1], bundle["home_shift"])
