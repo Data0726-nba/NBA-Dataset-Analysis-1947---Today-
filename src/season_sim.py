@@ -72,7 +72,7 @@ class Season:
         self.last5 = {c: np.stack([full(cols(tg.groupby("teamId")[c].nth(-k - 1).set_axis(
             tg.groupby("teamId")["teamId"].nth(-k - 1)))) for k in range(5)], axis=2)
             for c in ["win", "teamScore", "opponentScore"]}
-        self.last_day = full((cols(g["gameDay"].max().astype("int64")) // 86_400_000_000_000))
+        self.last_day = full(cols(g["gameDay"].max().map(to_day)))
         state = _elo_after(tg, **self.elo_cfg)
         self.elo = full([state[t] for t in TEAMS])
 
