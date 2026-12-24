@@ -285,7 +285,6 @@ header[data-testid="stHeader"] {
 }
 
 
-/* KPI delta pill'leri (pozitif / negatif / nötr) */
 [data-testid="stMetricDelta"] {
     display: inline-flex !important;
     align-items: center !important;
@@ -298,7 +297,6 @@ header[data-testid="stHeader"] {
     margin-top: 6px !important;
 }
 
-/* Negatif değişim */
 [data-testid="stMetricDelta"]:has(svg[data-testid="stMetricDeltaIcon-Down"]),
 [data-testid="stMetricDelta"][aria-label*="down" i] {
     background: rgba(239, 68, 68, 0.14) !important;
@@ -458,7 +456,8 @@ def plot(fig, key):
 
 
 def insight(number, meaning=None, advice=None):
-    st.markdown(f"**Sayı:** {number}")
+    st.markdown(f"**Not:** {number}")
+    #html(f'<div class="note-box"><strong style="color:#F8FAFC;">Sayı:</strong> {escape(number)}</div>')
 
 
 # ------------------------------------------------------------------ 1. match winner
@@ -726,16 +725,31 @@ def tab_teams():
     if v.empty:
         st.info("Bu istatistik seçilen dönemde tutulmuyordu.")
     else:
-        fig = go.Figure(go.Scatter(x=v.index, y=v, mode="lines" if len(v) > 1 else "markers", line=dict(color=BLUE, width=2), customdata=[label(i) for i in v.index],
-                                   hovertemplate="%{customdata}: " + u + "%{y:.1f}<extra></extra>"))
-        plot(style(fig, 300, hovermode="x", yaxis=dict(tickprefix=u)), "c_trend")
+        fig = go.Figure(go.Scatter(
+                    x=v.index,
+                    y=v,
+                    mode="lines" if len(v) > 1 else "markers",
+                    line=dict(color=BLUE, width=2.5),
+                    fill="tozeroy" if len(v) > 1 else None,
+                    fillcolor="rgba(59, 130, 246, 0.12)",
+                    customdata=[label(i) for i in v.index],
+                    hovertemplate="%{customdata}: " + u + "%{y:.1f}<extra></extra>",
+                ))
+        y_cfg = dict(tickprefix=u, range=[92, 117]) if c == "pts" else dict(tickprefix=u)
+        plot(style(fig, 300, hovermode="x", yaxis=y_cfg), "c_trend")
         hi_s, lo_s = v.idxmax(), v.idxmin()
         text = {"pts": ("Skor tempo ve şut seçimiyle dalgalanıyor; tek yönlü bir artış yok.", "Farklı dönemleri ham sayıyla değil, sezon ortalamasına göre kıyasla."),
                 "three_rate": ("Üçlük, yan silahtan hücumun ana parçasına dönüştü.", "Eski sezonlarla eğitilen modellerde üçlük oranını sezona göre ölçekle."),
                 "pace": ("Oyunun hızı dönemlere göre belirgin değişiyor.", "Takımları kıyaslarken 100 pozisyon başına değerleri kullan."),
                 "home_win": ("Saha avantajının büyüklüğü zamanla değişiyor.", "Tahmin modelinde saha avantajını güncel sezonlara göre ayarla.")}[c]
-        insight(f"En yüksek {u}{num(v.max())} ({label(hi_s)}), en düşük {u}{num(v.min())} ({label(lo_s)}).", *text)
-
+        html(
+            f'<div class="note-box" style="display:inline-flex;flex-direction:column;gap:4px;width:fit-content;max-width:100%;">'
+            f'<div><strong style="color:#F8FAFC;">En yüksek:</strong> '
+            f'<span style="color:#CBD5E1;">{u}{num(v.max())} ({label(hi_s)})</span></div>'
+            f'<div><strong style="color:#F8FAFC;">En düşük:</strong> '
+            f'<span style="color:#CBD5E1;">{u}{num(v.min())} ({label(lo_s)})</span></div>'
+            f'</div>'
+        )
     st.divider()
     c1, c2 = st.columns(2, gap="large")
     with c1:
@@ -803,9 +817,26 @@ def tab_teams():
                         customdata=np.stack([z["season"], z["play_style"]], axis=1), hovertemplate="%{customdata[0]}: %{customdata[1]}<extra></extra>")
     plot(style(fig, 460, True, xaxis=dict(title=tx), yaxis=dict(title=ty)), "c_map")
     w = cl.groupby("play_style")["win_rate"].agg(["mean", "size"])
-    insight("; ".join(f"{n}: galibiyet {pct(w.loc[n, 'mean'])}, {w.loc[n, 'size']} takım-sezon" for n in STYLE_COLORS) + ".",
-            "Üç tarz neredeyse aynı oranda kazanıyor. Kümeler büyük ölçüde dönemi ayırıyor: 2019-20'den beri her takım 'Tempo & Üçlük' kümesinde.",
-            "Güncel takımları ayırmak için 'Lig ortalamasına göre' görünümünü kullan.")
+    cards = "".join(
+        f'<div style="background:rgba(15,23,42,0.55);border:1px solid rgba(255,255,255,0.08);'
+        f'border-top:2px solid {STYLE_COLORS[n]};border-radius:10px;padding:8px 12px;">'
+        f'<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">'
+        f'<span style="display:inline-flex;align-items:center;gap:6px;font-size:0.78rem;font-weight:600;color:#E2E8F0;white-space:nowrap;">'
+        f'<span style="width:7px;height:7px;border-radius:50%;background:{STYLE_COLORS[n]};flex-shrink:0;"></span>'
+        f'{n.replace("&", "&amp;")}</span>'
+        f'<span style="font-size:0.68rem;color:#94A3B8;white-space:nowrap;">{int(w.loc[n, "size"])} takım-sezon</span>'
+        f'</div>'
+        f'<div style="display:flex;align-items:baseline;gap:5px;">'
+        f'<span style="font-size:1.05rem;font-weight:700;color:#F8FAFC;font-variant-numeric:tabular-nums;">{pct(w.loc[n, "mean"])}</span>'
+        f'<span style="font-size:0.72rem;color:#94A3B8;">galibiyet</span>'
+        f'</div>'
+        f'</div>'
+        for n in STYLE_COLORS
+    )
+    html(
+        f'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));'
+        f'gap:8px;max-width:680px;margin:6px 0 10px 0;">{cards}</div>'
+    )
     st.caption("2021-22 sezonu bazı istatistikleri hatalı olduğu için kümelemede yok.")
 
 
