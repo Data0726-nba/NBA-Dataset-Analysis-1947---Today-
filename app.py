@@ -859,20 +859,43 @@ def tab_archetypes():
     same = c4.toggle("Yalnızca aynı sezon", key="d_same")
     me, near = core.similar(pid, season, space, same)
     st.markdown(f"**{me['name']}** · {season} · {me['position_detail']} · Arketip: **{me['arketip']}**")
-    left, right = st.columns([1.35, 1], gap="large")
+    left, right = st.columns([1.45, 1.0], gap="medium")
     with left:
         st.markdown("**En yakın 5 oyuncu**")
-        t = near[["name", "season", "arketip", "mesafe", "PTS_36", "REB_36", "AST_36"]].copy()
-        t["name"] = t["name"] + " (" + t.pop("season") + ")"
-        t.columns = ["Oyuncu", "Arketip", "Mesafe", "SAY", "RİB", "AST"]
-        st.dataframe(t.style.format("{:.1f}", subset=["SAY", "RİB", "AST"], decimal=",").format("{:.2f}", subset=["Mesafe"], decimal=","),
-                     hide_index=True, use_container_width=True)
+        t = near[["name", "season", "arketip", "position_detail", "mesafe", "PTS_36", "REB_36", "AST_36"]].copy()
+        t["name"] = t["name"] + " (" + t.pop("season").str.slice(2) + ")"
+        t.columns = ["Oyuncu", "Arketip", "Pozisyon", "Mesafe", "SAY", "RİB", "AST"]
+
+        styled = (
+            t.style.format("{:.1f}", subset=["SAY", "RİB", "AST"], decimal=",")
+            .format("{:.2f}", subset=["Mesafe"], decimal=",")
+        )
+
+        st.dataframe(
+            styled,
+            hide_index=True,
+            use_container_width=True,
+            column_config={
+                "Oyuncu": st.column_config.TextColumn(width=160),
+                "Arketip": st.column_config.TextColumn(width=125),
+                "Pozisyon": st.column_config.TextColumn(width=115),
+                "Mesafe": st.column_config.NumberColumn(width=65),
+                "SAY": st.column_config.NumberColumn(width=55),
+                "RİB": st.column_config.NumberColumn(width=55),
+                "AST": st.column_config.NumberColumn(width=55),
+            },
+        )
         st.caption("Mesafe küçüldükçe benzerlik artar; oyun tarzının yanında maç başına süre (rol) de hesaba katılır. "
                    "Her oyuncu en benzer sezonuyla bir kez listelenir. "
                    "Sayı, ribaund ve asist 36 dakikaya göre; en az 500 dakika oynanan sezonlar.")
-        other = st.selectbox("Radarda karşılaştır", list(near.index), format_func=lambda i: f"{near.loc[i, 'name']} ({near.loc[i, 'season']})",
-                             key=f"d_cmp_{pid}_{season}_{space}_{same}")
+        other = st.selectbox(
+            "Radarda karşılaştır",
+            list(near.index),
+            format_func=lambda i: f"{near.loc[i, 'name']} ({near.loc[i, 'season']})",
+            key=f"d_cmp_{pid}_{season}"
+        )
         o = near.loc[other]
+        
     with right:
         fig = go.Figure()
         th = list(RADAR.values())
@@ -1152,7 +1175,7 @@ def tab_season():
         st.caption("Sıralama ortalama galibiyete göre. Her eşleşmede olasılığı yüksek takım ilerler; yüzde, o eşleşmeyi kazanma olasılığı. "
                    "Skor, kazandığı serilerin ortalama sonucu.")
         bt = core.season_backtest()
-        st.markdown(f"**Ne kadar güvenilir?** Aynı yöntemi 2023-24, 2024-25 ve 2025-26 sezonlarının 24 Aralık gününde çalıştırdık. Takım başına ortalama hata "
+        st.markdown(f"**Ne kadar güvenilir?** Aynı yöntemi 2023-24, 2024-25 ve 2025-26 sezonlarının 13 Aralık gününde çalıştırdık. Takım başına ortalama hata "
                     f"{num(np.mean([x['wins_mae'] for x in bt]))} galibiyet; 48 playoff takımının {sum(x['playoff_teams_correct'] for x in bt)}'i doğru. "
                     f"Gerçek şampiyon, modelin sıralamasında sırasıyla {', '.join(str(x['champion_rank']) + '.' for x in bt)} çıktı.")
         st.caption("Sakatlıklar ve takaslar hesaba katılmaz. Eşitlikte ikili averaj ve konferans derecesi kullanılır.")
