@@ -28,7 +28,9 @@ def main(seasons=(2023, 2024, 2025), n=3000):
         g = g[~cup].tail(1230)                                # older rows are preseason games
         rows = [(ss.to_day(r.gameDay), ss.COL[r.teamId], ss.COL[r.opponentTeamId], r.win == 1) for r in g.itertuples()]
         played = [x[1:] for x in rows if x[0] <= ss.to_day(cut)]
-        wins, _, stage, _, _ = ss.rest_of_season(ss.Season(tg[tg["gameDay"] <= cut], bundle, n, y), played,
+        past = tg[tg["gameDay"] <= cut]
+        bundle["home_shift"] = maf.home_shift(bundle, past)   # home court as known on that day
+        wins, _, stage, _, _ = ss.rest_of_season(ss.Season(past, bundle, n, y), played,
                                                  [x[:3] for x in rows if x[0] > ss.to_day(cut)])
         real = ss.head_to_head([x[1:] for x in rows]).sum(1)
         lo, hi = np.percentile(wins, [10, 90], axis=0)

@@ -28,10 +28,10 @@ _probit = np.array([NormalDist().inv_cdf(p) for p in _grid])
 
 
 class ModelA:
-    """Mod A's calibrated logistic regression as plain arrays (fast for many rows)."""
+    """Mod A's calibrated logistic regression as plain arrays (fast for many rows), with today's home court."""
 
     def __init__(self, bundle):
-        self.features, self.parts = bundle["features"], []
+        self.features, self.parts, self.shift = bundle["features"], [], bundle["home_shift"]
         for c in bundle["model"].calibrated_classifiers_:
             scaler, lr = c.estimator[0], c.estimator[-1]
             w = lr.coef_[0] / scaler.scale_
@@ -39,7 +39,8 @@ class ModelA:
 
     def __call__(self, f):
         X = np.column_stack([f[c] for c in self.features])
-        return np.mean([1 / (1 + np.exp(a * (X @ w + b0) + b)) for w, b0, a, b in self.parts], axis=0)
+        p = np.mean([1 / (1 + np.exp(a * (X @ w + b0) + b)) for w, b0, a, b in self.parts], axis=0)
+        return maf.shifted(p, self.shift)
 
 
 class Season:

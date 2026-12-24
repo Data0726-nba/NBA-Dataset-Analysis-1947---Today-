@@ -54,6 +54,18 @@ def feature_cov(bundle):
               open(OUT / "mod_a_cov.json", "w"))
 
 
+def home_court(tg, bundle):
+    """Today's home-court advantage for Mod A (mod_a_features.home_shift)."""
+    shift = maf.home_shift(bundle, tg)
+    equal = pd.DataFrame(0.0, index=[0], columns=bundle["features"])          # equal, equally rested teams
+    before = float(bundle["model"].predict_proba(equal)[0, 1])
+    out = {"home_shift": round(shift, 4), "games": maf.HOME_WINDOW, "until": str(tg["gameDay"].max().date()),
+           "home_win_equal_teams": round(float(maf.shifted(before, shift)), 4),
+           "home_win_equal_teams_unshifted": round(before, 4)}
+    json.dump(out, open(OUT / "mod_a_home.json", "w"), indent=1)
+    print("  Mod A home court:", out)
+
+
 def eras():
     """League averages per season, 1946-47 -> today (Games.csv + TeamStatistics.csv)."""
     g = pd.read_csv(DATA / "Games.csv", low_memory=False,
@@ -201,7 +213,7 @@ def team_seasons(joined, elo):
 def season_forecast(n=10_000):
     """Rest of the season, play-in and playoffs, n times with Mod A."""
     tb, sch = pd.read_parquet(OUT / "team_box.parquet"), pd.read_parquet(OUT / "schedule.parquet")
-    bundle = pickle.load(open(ROOT / "models" / "mod_a_winner.pkl", "rb"))
+    bundle = maf.load_model(ROOT)
     tg = maf.load_team_games(DATA / "Games_join_TeamStatistics.parquet")
     played, schedule = ss.season_games(tb, sch)
     wins, seed, stage, _, before = ss.rest_of_season(ss.Season(tg, bundle, n, 42), played, schedule)
@@ -239,8 +251,10 @@ def main():
 
     # Mod A
     bundle = pickle.load(open(ROOT / "models" / "mod_a_winner.pkl", "rb"))
-    save(mod_a_state(maf.load_team_games(DATA / "Games_join_TeamStatistics.parquet"), bundle["elo"]), "team_state_a")
+    tg = maf.load_team_games(DATA / "Games_join_TeamStatistics.parquet")
+    save(mod_a_state(tg, bundle["elo"]), "team_state_a")
     feature_cov(bundle)
+    home_court(tg, bundle)
 
     team_seasons(joined, bundle["elo"])
 

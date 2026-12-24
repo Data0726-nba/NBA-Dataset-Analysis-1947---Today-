@@ -1,6 +1,5 @@
 """Data access and predictions for app.py (no Streamlit layout here)."""
 import json
-import pickle
 from copy import deepcopy
 from itertools import combinations
 from math import factorial
@@ -78,8 +77,7 @@ def player_dnp(game_id):
 
 @st.cache_resource(show_spinner=False)
 def model_a():
-    with open(ROOT / "models" / "mod_a_winner.pkl", "rb") as f:
-        return pickle.load(f)
+    return maf.load_model(ROOT)
 
 
 @st.cache_resource(show_spinner=False)
@@ -159,7 +157,7 @@ def predict_game(home, away, date):
     X = pd.DataFrame([x])[bundle["features"]].astype(float)
 
     def predict(d):
-        return bundle["model"].predict_proba(d)[:, 1]
+        return maf.win_prob(bundle, d)
 
     base, phi = shapley(predict, X, FACTORS, feature_cov())
     elo = 1 / (1 + 10 ** (-(x["elo_diff"] + bundle["elo"]["home_adv"]) / 400))
@@ -222,6 +220,7 @@ def predict_seasons(home, away):
 
     Ratings and points are differences from the team's own league average, because scoring
     levels differ between eras. Last-5 form is replaced by the season average; rest is equal.
+    Home court counts as in the training seasons (1999-2023), not as today (no home_shift).
     """
     s = team_seasons()
     h, a = s.loc[home], s.loc[away]
