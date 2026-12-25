@@ -4,6 +4,8 @@ NBA verileriyle maç, oyuncu ve sezon tahmini yapan; takımları ve oyuncuları 
 
 **Canlı uygulama:** [nba-dataset-analysis.streamlit.app](https://nba-dataset-analysis.streamlit.app)
 
+![Maç Tahmini sekmesi](assets/screenshots/winner.png)
+
 Ham veri 1947'ye kadar uzanır. Uygulama ve modeller, ayrıntılı istatistiklerin bulunduğu 2000 sonrası döneme odaklanır. Arayüz altı dilde kullanılabilir: Türkçe, İngilizce, Almanca, İspanyolca, İtalyanca ve Fransızca.
 
 ## Neler yapabilirsiniz?
@@ -17,9 +19,34 @@ Ham veri 1947'ye kadar uzanır. Uygulama ve modeller, ayrıntılı istatistikler
 | **Maç Merkezi** | 2000-01'den bugüne maçların çeyrek skorları, takım ve oyuncu istatistikleri. |
 | **Sezon Tahmini** | 2026-27 sezonunun 10.000 simülasyonu: puan durumu, play-in, playoff eşleşmeleri ve şampiyonluk olasılıkları. |
 
+<details>
+<summary><b>Diğer sekmelerin ekran görüntüleri</b></summary>
+
+**Oyuncu Tahmini**
+
+![Oyuncu Tahmini sekmesi](assets/screenshots/player.png)
+
+**Takım Analizi**
+
+![Takım Analizi sekmesi](assets/screenshots/teams.png)
+
+**Benzer Oyuncular**
+
+![Benzer Oyuncular sekmesi](assets/screenshots/archetypes.png)
+
+**Maç Merkezi**
+
+![Maç Merkezi sekmesi](assets/screenshots/games.png)
+
+**Sezon Tahmini**
+
+![Sezon Tahmini sekmesi](assets/screenshots/season.png)
+
+</details>
+
 ## Kurulum
 
-Gerekenler: Python 3.11 veya 3.12, [Git](https://git-scm.com) ve [Git LFS](https://git-lfs.com).
+Gerekenler: Python 3.12, [Git](https://git-scm.com) ve [Git LFS](https://git-lfs.com).
 
 Büyük veri dosyaları Git LFS'te tutulur ve toplamı yaklaşık 2 GB'tır. Aşağıdaki komutlar yalnızca uygulamanın ihtiyaç duyduğu LFS dosyalarını indirir.
 
@@ -57,7 +84,13 @@ Kalibre edilmiş lojistik regresyon. Elo, hücum ve savunma verimliliği, galibi
 |---|---:|---:|---:|
 | Her zaman ev sahibi kazanır | %54,6 | 0,500 | 0,693 |
 | Yalnızca Elo | %64,8 | 0,708 | 0,624 |
-| **Model** | **%66,0** | **0,718** | **0,615** |
+| Model | %66,0 | 0,718 | 0,615 |
+| **Model + güncel saha avantajı (uygulamadaki)** | **%66,0** | **0,718** | **0,612** |
+
+Log loss, olasılıkların ne kadar isabetli olduğunu ölçer; düşük olan daha iyidir.
+
+- **Neden lojistik regresyon?** XGBoost, Random Forest, karar ağacı ve yapay sinir ağı da denendi. 2020-23 doğrulama sezonlarında en düşük log loss lojistik regresyondaydı.
+- **Güncel saha avantajı:** Ev sahibi takımlar, modelin eğitildiği yıllardaki kadar sık kazanmıyor. Olasılıklar bu yüzden son 2.600 maça göre düzeltilir. Düzeltme her veri güncellemesinde yeniden hesaplanır.
 
 ### Oyuncu performansı
 
@@ -65,8 +98,14 @@ Sayı, ribaund ve asist için ayrı XGBoost modelleri. Oyuncunun formu, süresi,
 
 | Ortalama mutlak hata (MAE) | Sayı | Ribaund | Asist |
 |---|---:|---:|---:|
-| Karşılaştırma tahmini (baseline) | 4,78 | 1,99 | 1,40 |
-| **Model** | **4,35** | **1,81** | **1,27** |
+| Son 5 maç ortalaması (baseline) | 4,78 | 1,99 | 1,40 |
+| Ridge | 4,41 | 1,85 | 1,31 |
+| Random Forest | 4,43 | 1,85 | 1,31 |
+| LSTM | 4,65 | 1,99 | 1,38 |
+| GRU | 4,68 | 2,03 | 1,41 |
+| **XGBoost (uygulamadaki)** | **4,35** | **1,81** | **1,27** |
+
+En büyük iyileşme kadro bilgisinden geldi: oyuncunun ilk beşte olup olmadığı ve hangi önemli takım arkadaşlarının oynamadığı.
 
 ### Sezon simülasyonu
 
@@ -80,19 +119,33 @@ Yöntem, geçmiş üç sezonun 24 Aralık tarihindeki verileriyle sınandı:
 | 2024-25 | 4,7 | 14 / 16 | 2 |
 | 2025-26 | 5,1 | 14 / 16 | 3 |
 
+### Oyun tarzları ve benzer oyuncular
+
+- **Takımlar:** 805 takım-sezon, PCA ve K-Means ile üç oyun tarzına ayrıldı: *Tempo & Üçlük*, *Pota Altı* ve *Savunma Odaklı*.
+- **Oyuncular:** En az 500 dakika oynanan 9.069 oyuncu-sezon beş arketipe ayrıldı. Benzerlik, 36 dakikaya göre istatistiklerden PCA veya autoencoder ile hesaplanır. Maç başına süre de hesaba katılır.
+
 ### Bilinen sınırlar
 
 - Maç modeli ve sezon simülasyonu sakatlıkları ve takasları hesaba katmaz.
+- Oyuncu tahminindeki aralık, tahmin ± ortalama hatadır. Test maçlarında gerçek değer bu aralığa %56-60 oranında girdi.
 - 2021-22 sezonunun bazı istatistikleri hatalı olduğu için bu sezon oyun tarzı haritasında yer almaz.
 - Farklı sezonların takımları arasındaki maçlar varsayımsaldır. Sonuç, takımların kendi dönemlerindeki rakiplerine üstünlüğünü karşılaştırır.
 
+## Veriden öne çıkanlar
+
+- **Saha avantajı azaldı.** Ev sahipleri 2000'li yıllarda maçların yaklaşık %60'ını kazanıyordu. 2019-20'den beri bu oran çoğu sezonda %55 civarında.
+- **Seyircisiz playofflarda avantaj kayboldu.** 2020 Bubble playofflarında ev sahibi sayılan takımlar maçların %48,7'sini kazandı. Diğer playofflarda bu oran %63,2.
+- **Oyun hızlandı ve dışarı taşındı.** Üçlüklerin tüm şutlardaki payı 2000-01'de %17'ydi, 2025-26'da %41. Takımların maç başına sayısı da 94,7'den 115,1'e çıktı.
+- **Tek maç yanıltıcı.** Bir oyuncunun sayısını tahmin etmede son 5 maçın ortalaması (korelasyon 0,70), son maçından (0,58) daha iyi bir gösterge.
+- **Tek bir "kazanan tarz" yok.** Üç oyun tarzının ortalama galibiyet oranları birbirine çok yakın: %48,7 ile %49,8 arasında.
+
 ## Veriyi güncelleme
 
-Veri, Kaggle'daki [Historical NBA Data and Player Box Scores](https://www.kaggle.com/datasets/eoinamoore/historical-nba-data-and-player-box-scores) setinden gelir. API anahtarı gerekmez.
+Veri, Kaggle'daki [Historical NBA Data and Player Box Scores](https://www.kaggle.com/datasets/eoinamoore/historical-nba-data-and-player-box-scores) setinden gelir (CC0: Public Domain). API anahtarı gerekmez.
 
 ```bash
 git lfs pull
-pip install kagglehub nbformat nbclient ipykernel
+pip install kagglehub nbformat nbclient ipykernel matplotlib
 python src/refresh_data.py
 ```
 
@@ -113,10 +166,11 @@ Bu komutlar modelleri yeniden eğitmez, takım ve oyuncu kümelerini de yeniden 
 ```text
 ├── app.py                     Streamlit arayüzü
 ├── requirements.txt           Uygulamanın bağımlılıkları
-├── assets/                    Logo ve ikonlar
+├── assets/                    Logo, ikonlar ve ekran görüntüleri
 ├── models/                    Eğitilmiş modeller
 ├── data/                      Ham ve temizlenmiş veri
 │   └── app_ready/             Uygulamanın okuduğu küçük tablolar
+├── docs/                      Proje sunumu
 └── src/
     ├── app_core.py            Veri erişimi ve tahminler
     ├── mod_a_features.py      Maç modelinin özellikleri

@@ -412,7 +412,7 @@ def pct_axis():
 
 def day(d, year=False):
     d = pd.Timestamp(d)
-    return f"{fmt('day').format(d.day)} {fmt("months")[d.month - 1]}" + (f" {d.year}" if year else "")
+    return f"{fmt('day').format(d.day)} {fmt('months')[d.month - 1]}" + (f" {d.year}" if year else "")
 
 
 def label(s):
