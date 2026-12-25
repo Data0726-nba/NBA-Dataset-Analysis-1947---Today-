@@ -805,6 +805,7 @@ def tab_teams():
     st.divider()
     st.markdown(f"**{T('Takım oyun tarzı haritası')}**")
     cl = core.table("clusters")
+    cl = cl[cl["season"] != "1999-00"]  # map starts at 2000-01
     seasons = sorted(cl["season"].unique(), reverse=True)
     c1, c2, c3 = st.columns([1, 2, 2])
     ss = c1.selectbox(T("Sezon"), ["Tümü"] + seasons, format_func=T, key="c_season")
