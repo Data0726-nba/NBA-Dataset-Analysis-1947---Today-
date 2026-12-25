@@ -1,7 +1,5 @@
 .DS_Store
 
-data/*
-# Power BI raporunun (nbaekip.pbix) okudugu veriler
-!data/powerbi_exports/
-models/
 .DS_Store
+__pycache__/
+.ipynb_checkpoints/
