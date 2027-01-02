@@ -1,7 +1,7 @@
 {
- "home_shift": -0.1761,
+ "home_shift": -0.1745,
  "games": 2600,
- "until": "2026-12-31",
- "home_win_equal_teams": 0.549,
+ "until": "2027-01-01",
+ "home_win_equal_teams": 0.5494,
  "home_win_equal_teams_unshifted": 0.5921
 }
